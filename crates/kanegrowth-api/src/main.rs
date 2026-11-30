@@ -1,12 +1,14 @@
 mod auth;
 mod config;
 mod db;
+mod documents;
 mod entity_map;
 mod migrations;
 mod models;
 mod notifications;
 mod ntfy;
 mod offline_grant;
+mod receipts;
 mod sync;
 mod util;
 mod workspaces;
@@ -17,21 +19,24 @@ use crate::db::Db;
 use crate::models::*;
 use crate::ntfy::NtfyClient;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::Json,
     routing::{delete, get, patch, post},
     Router,
 };
 use serde::Deserialize;
+use std::sync::Arc;
 
 use tower_http::cors::{Any, CorsLayer};
 
 #[derive(Clone)]
-struct AppState {
-    db: Db,
-    config: Config,
-    ntfy: NtfyClient,
+pub(crate) struct AppState {
+    pub(crate) db: Db,
+    pub(crate) config: Config,
+    pub(crate) ntfy: NtfyClient,
+    /// Issue #25: the swappable receipt-blob backend (`local` by default, Paperless in #29).
+    pub(crate) documents: Arc<dyn documents::DocumentStore>,
 }
 
 #[tokio::main]
@@ -53,6 +58,8 @@ async fn main() {
         db: db.clone(),
         config: config.clone(),
         ntfy: NtfyClient::from_config(&config),
+        documents: documents::from_config(&config)
+            .expect("KANEGROWTH_DOCUMENT_STORE must name an implemented document store"),
     };
     if !state.ntfy.is_configured() {
         tracing::warn!(
@@ -149,7 +156,24 @@ fn api_router() -> Router<AppState> {
         .route("/notifications/events", post(notifications_create_event))
         .route("/notifications/:id/read", patch(notifications_mark_read))
         .route("/notifications/:id/dismiss", patch(notifications_dismiss))
+        .route(
+            "/receipts",
+            post(receipts::upload).layer(DefaultBodyLimit::max(RECEIPT_BODY_LIMIT)),
+        )
+        .route(
+            "/receipts/:id",
+            get(receipts::get).delete(receipts::delete_receipt),
+        )
+        .route("/transactions/:id/receipts", post(receipts::attach))
+        .route(
+            "/transactions/:id/receipts/:receipt_id",
+            delete(receipts::detach),
+        )
 }
+
+/// Issue #25: axum's default 2 MiB extractor cap is below the 5 MiB receipt limit, so the upload
+/// route raises it by exactly the multipart framing overhead. Every other route keeps the default.
+const RECEIPT_BODY_LIMIT: usize = 6 * 1024 * 1024;
 
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status":"ok"}))
@@ -353,7 +377,7 @@ async fn auth_user(
     }
 }
 
-fn require_claims(
+pub(crate) fn require_claims(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Claims, (StatusCode, Json<serde_json::Value>)> {

@@ -130,4 +130,13 @@ describe('ReceiptPreviewTile - viewing a receipt full size', () => {
         await waitFor(() => expect(toastError).toHaveBeenCalledWith('Failed to open receipt'))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
+
+    // Issue #25 (TR-18): a PDF tile is a document tile - it must not try to build an image preview.
+    it('pdf: renders a document tile without fetching an image preview', async () => {
+        mockIsTauriRuntime.mockReturnValue(false)
+        render(<ReceiptPreviewTile receipt={pdfReceipt} />)
+
+        await waitFor(() => expect(screen.getByText('invoice.pdf')).toBeInTheDocument());
+        expect(fetchReceiptBlob).not.toHaveBeenCalled();
+    })
 })

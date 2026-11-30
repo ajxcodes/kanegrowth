@@ -27,6 +27,10 @@ pub fn start_server_with_env(db_path: &str, port: u16, extra: &[(&str, &str)]) -
         .env("KANEGROWTH_DB_PATH", db_path)
         .env("KANEGROWTH_JWT_SECRET", "test-secret")
         .env("KANEGROWTH_CORS_ORIGINS", "http://localhost:8080")
+        // Issue #25: keep every server's receipt blobs beside its own DB file instead of the
+        // process-wide default, so parallel suites cannot share (or leak) receipt bytes. Applied
+        // before `extra` so a test can point at a directory it inspects.
+        .env("KANEGROWTH_RECEIPTS_DIR", format!("{}.receipts", db_path))
         // New auth-route tests read `data.devToken`; existing suites ignore the extra field.
         .env("KANEGROWTH_DEV_AUTH_TOKENS", "1");
     // Every started server can mint verifiable offline grants by default; `extra` may override

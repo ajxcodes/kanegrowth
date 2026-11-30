@@ -25,6 +25,9 @@ export const SYNCABLE_TABLES = [
     'transactionTemplates',
     'envelopeAssignments',
     'importPresets',
+    // Issue #25: synced receipt metadata + attach links (blobs stay in the upload queue).
+    'receipts',
+    'transactionReceipts',
 ] as const
 
 let outboxInstance: Outbox | null = null

@@ -1,7 +1,7 @@
 import type { SyncableTableName } from '../db/repositories/Repository'
 
 /**
- * Mirrors `backend/services/syncService.ts` `SYNC_ENTITIES` / `RESPONSE_FIELD`:
+ * Mirrors the server's `ENTITY_TABLES` (`crates/kanegrowth-api/src/entity_map.rs`):
  * the singular entity name used on the wire (outbox ops, pull changes/tombstones,
  * `SyncOperation.entity`) against the plural local table name it's stored in.
  */
@@ -18,6 +18,10 @@ export const ENTITY_TO_TABLE = {
     transactionTemplate: 'transactionTemplates',
     envelopeAssignment: 'envelopeAssignments',
     importPreset: 'importPresets',
+    // Issue #25: receipt *metadata* is synced; the bytes never are (they travel through the
+    // multipart upload queue in `sync/receiptUploadQueue.ts`).
+    receipt: 'receipts',
+    transactionReceipt: 'transactionReceipts',
 } as const satisfies Record<string, SyncableTableName>
 
 export type SyncEntityName = keyof typeof ENTITY_TO_TABLE

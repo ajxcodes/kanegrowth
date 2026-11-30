@@ -9,27 +9,24 @@ import { isNetworkError } from '../offline/reachability'
 import type { ApiResponse, Receipt } from '@lib/types/api'
 
 /**
- * Sprint 13.10: queued receipt upload.
+ * Sprint 13.10 / issue #25: queued receipt upload.
  *
- * Deliberately NOT the JSON-op `_outbox` queue (`sync/outbox.ts`) - Receipt
- * is intentionally excluded from `backend/services/syncService.ts`'s
- * `SYNC_ENTITIES` (receipt metadata never flows through `/sync/push`;
- * receipts are binary multipart uploads to
- * `backend/controllers/receiptController.ts`'s `uploadReceipt`, not JSON
- * ops). This is a small, purpose-built parallel queue instead: one row per
- * pending upload, draining via multipart POST once online. It mirrors the
- * outbox's FIFO + retry-with-backoff shape for consistency, but has no
- * per-entity batching - each queued upload is an independent file, sent as
- * its own request.
+ * Deliberately NOT the JSON-op `_outbox` queue (`sync/outbox.ts`): a receipt is a *blob* plus a
+ * synced metadata document. The metadata travels through the normal sync pipeline (`receipts` /
+ * `transactionReceipts`, see `db/receiptMetadata.ts`), but bytes never do - `/sync/push` is a
+ * JSON-op channel with no blob column. Binary transfer therefore has its own small queue: one row
+ * per pending upload, draining via multipart `POST /receipts` and then
+ * `POST /transactions/:id/receipts` once online. It mirrors the outbox's FIFO +
+ * retry-with-backoff shape for consistency, but has no per-entity batching - each queued upload is
+ * an independent file, sent as its own request.
  *
  * State machine: `pending -> uploading -> uploaded | rejected`, or
  * `uploading -> pending` again on a transient failure (backoff via
  * `nextAttemptAt`, same 1s-doubling curve as the outbox). `rejected` is
- * terminal: a server verdict (virus-scan rejection, or a fail-closed
- * "scan service unavailable" response - see `uploadReceiptEntryToServer`)
- * is never retried, and `rejectionReason` carries the user-visible reason.
- * Only a genuine network error (request never reached the server) is
- * `retry`.
+ * terminal: a server verdict (unsupported type, oversize, or a receipt still
+ * referenced elsewhere - see `uploadReceiptEntryToServer`) is never retried,
+ * and `rejectionReason` carries the user-visible reason. Only a genuine
+ * network error (request never reached the server) is `retry`.
  */
 
 export type ReceiptUploadStatus = 'pending' | 'uploading' | 'uploaded' | 'rejected'
@@ -285,11 +282,10 @@ export const createReceiptUploadQueue = (
 
 /**
  * The real `uploadFn`: multipart POST to `POST /receipts`, then attach to
- * the transaction. Any HTTP response at all - including the virus-scan
- * rejection (400, `ERROR_MESSAGES.RECEIPT.VIRUS_DETECTED`) and the
- * fail-closed "scan service unavailable" response (503,
- * `VIRUS_SCAN_FAILED`) from `receiptController.uploadReceipt` - is a server
- * verdict and maps to `rejected` (terminal, surfaced to the user via
+ * the transaction (`POST /transactions/:id/receipts`). Any HTTP response at
+ * all - including an unsupported type or oversize file (400/413) and a
+ * receipt that is still referenced when deleted (409) - is a server verdict
+ * and maps to `rejected` (terminal, surfaced to the user via
  * `rejectionReason`). Only a genuine network error (no response reached the
  * client at all - see `offline/reachability.ts`'s `isNetworkError`) is
  * `retry`.

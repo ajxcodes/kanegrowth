@@ -24,6 +24,9 @@ export interface BootstrapSyncSnapshot {
     /** Migration 0010 personal import presets; absent on older backends. Optional so typed snapshot
      * literals in older platform tests remain valid. */
     importPresets?: SyncableRecord[]
+    /** Migration 0012 receipt metadata (issue #25). Metadata only - never blobs. */
+    receipts?: SyncableRecord[]
+    transactionReceipts?: SyncableRecord[]
 }
 
 export const fetchBootstrapSnapshot = async (

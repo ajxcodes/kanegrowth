@@ -55,6 +55,14 @@ bill, maintenance and sync events are stored in-app and, when `NTFY_URL`/`NTFY_T
 published to that topic. See [docs/notifications.md](docs/notifications.md) for setup, auth and
 the API.
 
+### Receipts & document attachments
+
+Receipts, invoices, warranties and tax documents attach to transactions. The server owns the
+blob behind a `DocumentStore` port with a `local` adapter (default, no extra service) so a
+Paperless-ngx adapter can be added later. Metadata syncs; blobs travel through a dedicated upload
+queue. See [docs/receipts.md](docs/receipts.md) for the routes, authorization rules, dedupe,
+limits and `KANEGROWTH_DOCUMENT_STORE` / `KANEGROWTH_RECEIPTS_DIR`.
+
 ### Auth notes for single-container deployments
 
 - **No SMTP transport.** Password-reset and email-verification messages are write-only: the API

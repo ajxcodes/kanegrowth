@@ -37,6 +37,9 @@ import { unwrapApiData } from '@lib/apiHelpers'
 import { getApiErrorMessage } from '@lib/apiError'
 import { formatCurrency, formatDisplayDate, toDateInputValue } from '@lib/format'
 import { attachReceiptToTransaction, uploadReceipt } from './receiptApi'
+import { isLocalFirstEnabled } from '@lib/localFirstFlag'
+import { getLocalDb } from '@platform/db/localDbInstance'
+import { listReceiptsForTransaction } from '@platform/db/receiptMetadata'
 import { useWorkspace } from '@/app/providers/useWorkspace'
 import { attributionActorId, resolveActorName } from '@features/workspaces/attribution'
 import WorkspaceReadOnlyBanner from '@features/workspaces/components/WorkspaceReadOnlyBanner'
@@ -273,6 +276,20 @@ const Transactions = () => {
             splits: [emptySplitLine(), emptySplitLine()],
         })
         setPendingReceiptFiles([])
+
+        if (isLocalFirstEnabled()) {
+            // Issue #25: receipt metadata is a synced document, so the local-first read path lists
+            // it from the two synced tables instead of the (non-existent) server transaction route.
+            try {
+                const db = await getLocalDb()
+                setAttachedReceipts(await listReceiptsForTransaction(db, item._id))
+            } catch (err) {
+                setAttachedReceipts([])
+                toast.error(getApiErrorMessage(err, 'Failed to load transaction receipts'))
+            }
+            setFormOpen(true)
+            return
+        }
 
         try {
             const response = await axiosInstance.get<ApiResponse<Transaction>>(
