@@ -93,6 +93,7 @@ export const pushOutboxOps = async (
             entity: parseOutboxEntity(op.entity).entityType,
             operation: op.operation,
             baseUpdatedAt: op.baseUpdatedAt,
+            actorId: op.actorId,
             payload: op.payload,
         })),
     })

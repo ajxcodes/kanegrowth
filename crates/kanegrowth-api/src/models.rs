@@ -202,6 +202,60 @@ pub struct WorkspaceDto {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct WorkspaceInviteCreateRequest {
+    pub email: String,
+    pub role: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WorkspaceMemberRoleRequest {
+    pub role: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct WorkspaceInviteDto {
+    #[serde(rename = "_id")]
+    pub id: String,
+    #[serde(rename = "workspaceId")]
+    pub workspace_id: String,
+    #[serde(rename = "workspaceName")]
+    pub workspace_name: String,
+    #[serde(rename = "inviterUserId")]
+    pub inviter_user_id: String,
+    #[serde(rename = "inviterName", skip_serializing_if = "Option::is_none")]
+    pub inviter_name: Option<String>,
+    #[serde(rename = "inviterEmail", skip_serializing_if = "Option::is_none")]
+    pub inviter_email: Option<String>,
+    #[serde(rename = "inviteeUserId")]
+    pub invitee_user_id: String,
+    #[serde(rename = "inviteeEmail", skip_serializing_if = "Option::is_none")]
+    pub invitee_email: Option<String>,
+    pub role: String,
+    pub status: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct WorkspaceActivityDto {
+    #[serde(rename = "_id")]
+    pub id: String,
+    #[serde(rename = "workspaceId")]
+    pub workspace_id: String,
+    #[serde(rename = "actorId")]
+    pub actor_id: String,
+    #[serde(rename = "actorName")]
+    pub actor_name: String,
+    pub entity: String,
+    #[serde(rename = "recordId")]
+    pub record_id: String,
+    pub operation: String,
+    pub summary: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SyncPushRequest {
     #[serde(rename = "workspaceId")]
     pub workspace_id: Option<String>,
@@ -216,6 +270,8 @@ pub struct SyncOpIn {
     pub operation: String,
     #[serde(rename = "baseUpdatedAt")]
     pub base_updated_at: Option<String>,
+    #[serde(rename = "actorId", default)]
+    pub actor_id: Option<String>,
     pub payload: Value,
 }
 

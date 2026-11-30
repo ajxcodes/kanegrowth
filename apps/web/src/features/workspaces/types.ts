@@ -27,6 +27,18 @@ export interface WorkspaceInviteFormData {
     role: WorkspaceInviteRole
 }
 
+export interface WorkspaceActivityEntry {
+    _id: string
+    workspaceId: string
+    actorId: string
+    actorName: string
+    entity: string
+    recordId: string
+    operation: string
+    summary: string
+    createdAt: string
+}
+
 export interface WorkspaceInvite {
     _id: string
     workspaceId: string

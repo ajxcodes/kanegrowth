@@ -19,6 +19,11 @@ import { DEFAULT_TIMEZONE } from '@shared/timezone'
 import { usePageSize } from '@/app/hooks/usePaginatedList'
 import { useUser } from '@/app/providers/useUser'
 import { useWorkspace } from '@/app/providers/useWorkspace'
+import {
+    attributionActorId,
+    attributionPrefix,
+    resolveActorName,
+} from '@features/workspaces/attribution'
 import WorkspaceReadOnlyBanner from '@features/workspaces/components/WorkspaceReadOnlyBanner'
 import { useBudgetsData, type BudgetPayload } from './hooks/useBudgetsData'
 import type { Budget, BudgetFormData, BudgetPeriodType, BudgetScopeType } from '@features/budgets/types'
@@ -581,6 +586,11 @@ const Budgets = ({ addIncome }: { addIncome?: boolean }) => {
                                 budget.accountIds.length === 0
                                     ? 'All accounts'
                                     : `${budget.accountIds.length} account${budget.accountIds.length === 1 ? '' : 's'}`
+                            const actorName = resolveActorName(
+                                attributionActorId(budget),
+                                activeWorkspace?.members ?? [],
+                                user
+                            )
 
                             return (
                                 <div
@@ -617,6 +627,14 @@ const Budgets = ({ addIncome }: { addIncome?: boolean }) => {
                                                 )}{' '}
                                                 · {accountLabel}
                                                 {budget.rollover && ' · Rollover enabled'}
+                                                {actorName && (
+                                                    <span
+                                                        data-testid={`budget-attribution-${budget._id}`}
+                                                    >
+                                                        {' · '}
+                                                        {attributionPrefix(budget)} {actorName}
+                                                    </span>
+                                                )}
                                             </p>
                                             <div className="flex items-center gap-2 mt-2">
                                                 <span

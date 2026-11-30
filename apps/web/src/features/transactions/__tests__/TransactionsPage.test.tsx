@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderWithProviders, screen, waitFor, within, userEvent, fireEvent, pickCategory } from '@/test/test-utils'
 import Transactions from '../TransactionsPage'
 import axiosInstance from '@lib/axiosInstance'
+import { API_PATHS } from '@lib/apiPaths'
 import { setCachedUser } from '@platform/offline/cachedUser'
 import { storeOfflineGrant } from '@lib/offlineGrant'
 import { createTestOfflineGrant } from '@/test/offlineGrantFixture'
@@ -490,5 +491,70 @@ describe('Transactions (local-first)', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument()
         const db = await getLocalDb()
         expect(await transactionsRepo.list(db)).toHaveLength(0)
+    })
+})
+
+describe('Transactions attribution (issue #23)', () => {
+    const workspaceResponse = {
+        success: true,
+        data: [
+            {
+                _id: 'ws-owned',
+                name: 'Household',
+                ownerId: 'user1',
+                members: [
+                    { userId: 'user1', role: 'owner', fullName: 'Jamie Rivera' },
+                    { userId: 'user2', role: 'editor', fullName: 'Alex Kim' },
+                ],
+            },
+        ],
+    }
+
+    it('shows who last edited a workspace transaction', async () => {
+        await seedAccountsAndCategories()
+        await seedTransaction({
+            _id: 'tx-edited',
+            title: 'Groceries',
+            workspaceId: 'ws-owned',
+            createdBy: 'user1',
+            updatedBy: 'user2',
+        })
+        localStorage.setItem('kanegrowth_active_workspace_id', 'ws-owned')
+        vi.mocked(axiosInstance.get).mockImplementation(async (url: string) => {
+            if (url === API_PATHS.WORKSPACES.GET_ALL) return workspaceResponse
+            return { success: true, data: [] }
+        })
+
+        renderWithProviders(<Transactions />, { route: '/transactions' })
+
+        await waitFor(() =>
+            expect(screen.getByTestId('tx-attribution-tx-edited')).toHaveTextContent(
+                'Edited by Alex Kim'
+            )
+        )
+    })
+
+    it('labels an unedited workspace transaction with the creator, not an edit', async () => {
+        await seedAccountsAndCategories()
+        await seedTransaction({
+            _id: 'tx-unedited',
+            title: 'Groceries',
+            workspaceId: 'ws-owned',
+            createdBy: 'user1',
+            updatedBy: 'user1',
+        })
+        localStorage.setItem('kanegrowth_active_workspace_id', 'ws-owned')
+        vi.mocked(axiosInstance.get).mockImplementation(async (url: string) => {
+            if (url === API_PATHS.WORKSPACES.GET_ALL) return workspaceResponse
+            return { success: true, data: [] }
+        })
+
+        renderWithProviders(<Transactions />, { route: '/transactions' })
+
+        await waitFor(() =>
+            expect(screen.getByTestId('tx-attribution-tx-unedited')).toHaveTextContent(
+                'Paid by Jamie Rivera'
+            )
+        )
     })
 })

@@ -13,7 +13,7 @@ fn migrations_initialize_cleanly() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 10);
+    assert_eq!(v, 11);
     let user_columns: Vec<String> = {
         let mut stmt = conn.prepare("PRAGMA table_info(users)").unwrap();
         let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
@@ -86,7 +86,7 @@ fn migrations_persist_across_reopen() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 10);
+    assert_eq!(v, 11);
     let count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM users WHERE email='p@example.com'",
@@ -95,4 +95,35 @@ fn migrations_persist_across_reopen() {
         )
         .unwrap();
     assert!(count >= 1);
+}
+
+/// Issue #23 TR-15: migration 11 adds household invites, the activity log and the sync op actor.
+#[test]
+fn migration_0011_creates_household_attribution_schema() {
+    let db = temp_db("mig_attribution");
+    let mut srv = start_server(&db, 18094);
+    wait_health(18094);
+    let conn = Connection::open(&db).unwrap();
+    let v: i64 = conn
+        .query_row("PRAGMA user_version;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 11);
+    for table in ["workspace_invites", "activity_log"] {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "missing table {table}");
+    }
+    let columns: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(sync_operations)").unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    assert!(columns.iter().any(|c| c == "actor_id"));
+    let _ = srv.kill();
+    let _ = srv.wait();
 }

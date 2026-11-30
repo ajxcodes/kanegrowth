@@ -27,6 +27,9 @@ export interface EnqueueInput {
     operation: OutboxOperation
     payload: Record<string, unknown>
     baseUpdatedAt?: string
+    /** The signed-in user who made the edit, carried alongside the payload so a later reconcile
+     * can attribute the change even after the client restarts (issue #23). */
+    actorId?: string
 }
 
 export interface OutboxOp extends EnqueueInput {

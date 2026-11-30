@@ -74,6 +74,8 @@ const toBudgetView = (
     _id: budget._id,
     userId: budget.userId,
     workspaceId: budget.workspaceId ?? null,
+    createdBy: budget.createdBy ?? null,
+    updatedBy: budget.updatedBy ?? null,
     name: budget.name,
     periodType: budget.periodType,
     periodStart: budget.periodStart,

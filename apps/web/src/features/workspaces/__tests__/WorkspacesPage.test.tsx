@@ -434,3 +434,42 @@ describe('Workspaces - error paths', () => {
         expect(screen.queryByText('Doomed crew')).not.toBeInTheDocument()
     })
 })
+
+describe('Workspaces - activity', () => {
+    it('lists workspace activity with the acting member and relative time', async () => {
+        localStorage.setItem('kanegrowth_active_workspace_id', 'ws-owned')
+        const activity = [
+            {
+                _id: 'act-1',
+                workspaceId: 'ws-owned',
+                actorId: 'user2',
+                actorName: 'Alex Kim',
+                entity: 'transaction',
+                recordId: 'tx-1',
+                operation: 'create',
+                summary: 'added transaction "Groceries"',
+                createdAt: new Date().toISOString(),
+            },
+        ]
+        vi.mocked(axiosInstance.get).mockImplementation(async (url: string) => {
+            if (url === API_PATHS.WORKSPACES.GET_ALL) return { success: true, data: workspacesState }
+            if (url === API_PATHS.WORKSPACES.RECEIVED_INVITES) {
+                return { success: true, data: receivedInvitesState }
+            }
+            if (url === API_PATHS.WORKSPACES.ACTIVITY('ws-owned')) return { success: true, data: activity }
+            return { success: true, data: [] }
+        })
+        const user = userEvent.setup()
+
+        renderWithProviders(<Workspaces />, { route: '/workspaces' })
+        await waitFor(() => expect(screen.getByText('Household')).toBeInTheDocument())
+
+        await user.click(screen.getByRole('button', { name: 'Activity' }))
+
+        await waitFor(() =>
+            expect(screen.getByTestId('activity-act-1')).toHaveTextContent(
+                'Alex Kim added transaction "Groceries"'
+            )
+        )
+    })
+})

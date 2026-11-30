@@ -9,6 +9,8 @@ export interface Transaction {
     userId: string
     userFullName?: string
     workspaceId?: string | null
+    createdBy?: string | null
+    updatedBy?: string | null
     accountId: string
     categoryId: string
     type: TransactionType
