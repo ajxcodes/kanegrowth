@@ -84,6 +84,51 @@ impl TestServer {
         body["data"]["token"].as_str().unwrap().to_string()
     }
 
+    fn register_full(&self, email: &str) -> (String, String) {
+        let response = self
+            .client()
+            .post(self.url("/api/v1/auth/register"))
+            .json(&json!({"email": email, "password": "Password123!", "fullName": "Receipts"}))
+            .send()
+            .unwrap();
+        let body: Value = response.json().unwrap();
+        let token = body["data"]["token"].as_str().unwrap().to_string();
+        let user_id = body["data"]["user"]["_id"].as_str().unwrap().to_string();
+        (token, user_id)
+    }
+
+    fn invite(&self, token: &str, workspace_id: &str, email: &str) -> String {
+        let response = self
+            .client()
+            .post(self.url(&format!("/api/v1/workspaces/{}/members", workspace_id)))
+            .bearer_auth(token)
+            .json(&json!({"email": email, "role": "editor"}))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200, "invite must succeed");
+        let body: Value = response.json().unwrap();
+        body["data"]["_id"].as_str().unwrap().to_string()
+    }
+
+    fn accept_invite(&self, token: &str, invite_id: &str) {
+        let response = self
+            .client()
+            .post(self.url(&format!("/api/v1/workspaces/invites/{}/accept", invite_id)))
+            .bearer_auth(token)
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200, "accept must succeed");
+    }
+
+    fn account_delete(&self, token: &str, password: &str) -> Response {
+        self.client()
+            .delete(self.url("/api/v1/auth/account"))
+            .bearer_auth(token)
+            .json(&json!({ "password": password }))
+            .send()
+            .unwrap()
+    }
+
     fn default_workspace(&self, token: &str) -> String {
         let body: Value = self
             .client()
@@ -127,6 +172,30 @@ impl TestServer {
         assert_eq!(response.status().as_u16(), 200, "upload must succeed");
         let body: Value = response.json().unwrap();
         body["data"].clone()
+    }
+
+    fn upload_to(
+        &self,
+        token: &str,
+        workspace_id: &str,
+        filename: &str,
+        mime: &str,
+        bytes: &[u8],
+    ) -> Response {
+        let part = multipart::Part::bytes(bytes.to_vec())
+            .file_name(filename.to_string())
+            .mime_str(mime)
+            .unwrap();
+        self.client()
+            .post(self.url("/api/v1/receipts"))
+            .bearer_auth(token)
+            .multipart(
+                multipart::Form::new()
+                    .text("workspaceId", workspace_id.to_string())
+                    .part("receipt", part),
+            )
+            .send()
+            .unwrap()
     }
 
     fn get_receipt(&self, token: &str, receipt_id: &str) -> Response {
@@ -780,4 +849,131 @@ fn adoption_moves_the_blob_into_the_transaction_workspace() {
     let response = server.get_receipt(&token, &receipt_id);
     assert_eq!(response.status().as_u16(), 200);
     assert_eq!(response.bytes().unwrap().to_vec(), PDF_BYTES);
+}
+
+/// TR-10 (issue #34): deleting an account reclaims the receipt bytes as well as the metadata row.
+#[test]
+fn account_deletion_removes_uploaded_receipt_blob() {
+    let server = TestServer::start("receipts_account_delete", 18190);
+    let (token, _user_id) = server.register_full("deleter@example.com");
+    let workspace_id = server.default_workspace(&token);
+
+    let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = uploaded["_id"].as_str().unwrap().to_string();
+    let blob = server
+        .receipts_dir
+        .join(format!("{}/{}.pdf", workspace_id, receipt_id));
+    assert!(blob.exists(), "the upload must write the blob");
+    {
+        let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+        let rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM receipts WHERE _id = ?1",
+                rusqlite::params![&receipt_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rows, 1, "the upload must write the row");
+    }
+
+    let response = server.account_delete(&token, "Password123!");
+    assert_eq!(response.status().as_u16(), 200);
+
+    assert!(!blob.exists(), "account deletion must remove the blob");
+    assert_eq!(
+        std::fs::read_dir(server.receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        0,
+        "the workspace directory must be left empty"
+    );
+
+    let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+    let receipt_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM receipts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(receipt_rows, 0);
+    let user_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(user_rows, 0);
+}
+
+/// TR-11 (issue #34): a receipt inherited by a surviving shared-workspace owner keeps its blob and
+/// stays readable by the new owner.
+#[test]
+fn account_deletion_keeps_a_reassigned_receipt_readable() {
+    let server = TestServer::start("receipts_account_delete_shared", 18191);
+    let (owner_token, owner_id) = server.register_full("owner34@example.com");
+    let (member_token, _member_id) = server.register_full("member34@example.com");
+    let workspace_id = server.create_workspace(&owner_token, "Shared household");
+    let invite_id = server.invite(&owner_token, &workspace_id, "member34@example.com");
+    server.accept_invite(&member_token, &invite_id);
+
+    let uploaded = server.upload_to(
+        &member_token,
+        &workspace_id,
+        "invoice.pdf",
+        "application/pdf",
+        PDF_BYTES,
+    );
+    assert_eq!(uploaded.status().as_u16(), 200);
+    let body: Value = uploaded.json().unwrap();
+    let receipt_id = body["data"]["_id"].as_str().unwrap().to_string();
+    let blob = server
+        .receipts_dir
+        .join(format!("{}/{}.pdf", workspace_id, receipt_id));
+    assert!(blob.exists(), "the upload must write the blob");
+
+    let response = server.account_delete(&member_token, "Password123!");
+    assert_eq!(response.status().as_u16(), 200);
+
+    assert!(blob.exists(), "a reassigned receipt's blob must survive");
+    {
+        let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+        let row_user_id: String = conn
+            .query_row(
+                "SELECT userId FROM receipts WHERE _id = ?1",
+                rusqlite::params![&receipt_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(row_user_id, owner_id);
+    }
+
+    let get = server.get_receipt(&owner_token, &receipt_id);
+    assert_eq!(get.status().as_u16(), 200);
+    assert_eq!(get.bytes().unwrap().to_vec(), PDF_BYTES);
+}
+
+/// TR-12 (issue #34): a receipt already tombstoned through `DELETE /receipts/:id` (blob gone, row
+/// kept) makes the account-deletion sweep a no-op instead of an error.
+#[test]
+fn account_deletion_tolerates_a_previously_deleted_receipt() {
+    let server = TestServer::start("receipts_account_delete_tombstone", 18192);
+    let (token, _user_id) = server.register_full("tombstone34@example.com");
+
+    let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = uploaded["_id"].as_str().unwrap().to_string();
+    let workspace_id = uploaded["workspaceId"].as_str().unwrap().to_string();
+    let blob = server
+        .receipts_dir
+        .join(format!("{}/{}.pdf", workspace_id, receipt_id));
+    assert!(blob.exists());
+
+    assert_eq!(
+        server.delete_receipt(&token, &receipt_id).status().as_u16(),
+        200
+    );
+    assert!(!blob.exists(), "the receipt delete must unlink the blob");
+
+    let response = server.account_delete(&token, "Password123!");
+    assert_eq!(response.status().as_u16(), 200);
+    assert!(!blob.exists(), "the tombstoned blob must stay absent");
+
+    let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+    let receipt_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM receipts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(receipt_rows, 0);
 }

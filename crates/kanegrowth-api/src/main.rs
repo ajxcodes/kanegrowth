@@ -516,21 +516,26 @@ async fn auth_account_delete(
     Json(body): Json<DeleteAccountRequest>,
 ) -> Result<Json<ApiResponse<AuthMessageResponse>>, (StatusCode, Json<serde_json::Value>)> {
     let claims = require_claims(&state, &headers)?;
-    crate::auth::delete_account(&state.db, &claims.sub, &body.password)
-        .map(|_| {
-            Json(ApiResponse::data(AuthMessageResponse {
-                message: "Account deleted".to_string(),
-                dev_token: None,
-            }))
-        })
-        .map_err(|e| {
-            // Deliberately 400, not 401: axiosInstance clears the session on a 401 outside
-            // `isAuthMutationRoute`, which would sign the user out for a typo.
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"message": e})),
-            )
-        })
+    crate::auth::delete_account(
+        &state.db,
+        state.documents.as_ref(),
+        &claims.sub,
+        &body.password,
+    )
+    .map(|_| {
+        Json(ApiResponse::data(AuthMessageResponse {
+            message: "Account deleted".to_string(),
+            dev_token: None,
+        }))
+    })
+    .map_err(|e| {
+        // Deliberately 400, not 401: axiosInstance clears the session on a 401 outside
+        // `isAuthMutationRoute`, which would sign the user out for a typo.
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"message": e})),
+        )
+    })
 }
 
 async fn auth_account_impact(

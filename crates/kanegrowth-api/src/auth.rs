@@ -1,5 +1,6 @@
 use crate::config::Config;
 use crate::db::Db;
+use crate::documents::DocumentStore;
 use crate::models::{
     AccountDeletionImpact, AffectedWorkspace, AuthData, LegalVersions, UpdateUserRequest, UserDto,
     LEGAL_PRIVACY_VERSION, LEGAL_TERMS_VERSION,
@@ -623,7 +624,16 @@ pub fn deletion_impact(db: &Db, user_id: &str) -> Result<AccountDeletionImpact, 
     })
 }
 
-pub fn delete_account(db: &Db, user_id: &str, password: &str) -> Result<(), String> {
+/// Permanently deletes the account and every row it authored.
+///
+/// Receipt blobs are reclaimed before their metadata rows disappear (issue #34): the row is the only
+/// record of the blob id, so a row-first delete would orphan the bytes forever.
+pub fn delete_account(
+    db: &Db,
+    documents: &dyn DocumentStore,
+    user_id: &str,
+    password: &str,
+) -> Result<(), String> {
     let hash: String = {
         let conn = crate::db::conn(db);
         conn.query_row(
@@ -685,6 +695,16 @@ pub fn delete_account(db: &Db, user_id: &str, password: &str) -> Result<(), Stri
             params![user_id],
         )
         .map_err(|e| e.to_string())?;
+    }
+    // 2b. Reclaim receipt blobs before their rows disappear (issue #34). Collection happens after
+    //     the reassignment above, so a shared-workspace receipt inherited by a surviving owner is
+    //     not listed. A delete failure aborts here, leaving the rows as the retry index; steps 1-2
+    //     and DocumentStore::delete's NotFound handling make a retry idempotent.
+    let blob_ids = crate::receipts::receipt_blob_ids_owned_by(&conn, user_id, documents.kind())?;
+    for external_id in &blob_ids {
+        documents
+            .delete(external_id)
+            .map_err(|e| format!("delete receipt blob {external_id}: {e}"))?;
     }
     for table in crate::entity_map::all_tables() {
         let cols = crate::db::table_columns(&conn, table);
@@ -757,6 +777,8 @@ pub fn extract_bearer(headers: &axum::http::HeaderMap) -> Option<String> {
 mod tests {
     use super::*;
     use crate::db;
+    use crate::documents::{DocumentStore, LocalDocumentStore};
+    use std::path::PathBuf;
 
     fn test_db(name: &str) -> (Db, String) {
         let mut path = std::env::temp_dir();
@@ -799,6 +821,51 @@ mod tests {
         }
     }
 
+    fn temp_documents(name: &str) -> (LocalDocumentStore, PathBuf) {
+        let mut root = std::env::temp_dir();
+        root.push(format!(
+            "kg_auth_documents_{}_{}_{}",
+            name,
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        (LocalDocumentStore::new(&root), root)
+    }
+
+    fn insert_receipt_row(
+        conn: &Connection,
+        id: &str,
+        user_id: &str,
+        workspace_id: &str,
+        external_id: &str,
+        deleted_at: Option<&str>,
+    ) {
+        let now = now_iso();
+        conn.execute(
+            "INSERT INTO receipts (_id, userId, workspaceId, originalFilename, mimeType, size, \
+             sha256, store, externalId, status, createdAt, data, updatedAt, deletedAt, \
+             _localUpdatedAt, _dirty, _syncState) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,'local',?8,?9,?10,?11,?12,?13,?10,0,'synced')",
+            params![
+                id,
+                user_id,
+                workspace_id,
+                "invoice.pdf",
+                "application/pdf",
+                128i64,
+                "0".repeat(64),
+                external_id,
+                "available",
+                now,
+                "{}",
+                now,
+                deleted_at,
+            ],
+        )
+        .unwrap();
+    }
+
     #[test]
     fn deleting_a_shared_member_transfers_authored_rows_to_the_owner() {
         let (db, path) = test_db("delete_shared");
@@ -829,7 +896,8 @@ mod tests {
         assert_eq!(impact.affected_workspaces.len(), 1);
         assert_eq!(impact.affected_workspaces[0].workspace_id, workspace_id);
 
-        delete_account(&db, member_id, "irrelevant").unwrap_err();
+        let (documents, _documents_root) = temp_documents("delete_shared");
+        delete_account(&db, &documents, member_id, "irrelevant").unwrap_err();
         // Password check runs first: the row must still be there with an invalid password.
         {
             let conn = db::conn(&db);
@@ -848,7 +916,7 @@ mod tests {
             .unwrap();
         }
 
-        delete_account(&db, member_id, "Password123!").unwrap();
+        delete_account(&db, &documents, member_id, "Password123!").unwrap();
 
         let conn = db::conn(&db);
         let owner: String = conn
@@ -897,5 +965,245 @@ mod tests {
         assert_eq!(verified, 1);
         drop(conn);
         let _ = std::fs::remove_file(path);
+    }
+
+    /// TR-7 (issue #34): an account deletion removes the blobs of the receipt rows it deletes, and a
+    /// tombstoned row whose blob is already gone (deleted through `DELETE /receipts/:id`) is a no-op.
+    #[test]
+    fn account_deletion_removes_receipt_blobs_and_tolerates_tombstones() {
+        let (db, path) = test_db("delete_receipt_blobs");
+        let (documents, root) = temp_documents("delete_receipt_blobs");
+        let user_id = "55555555-5555-4555-8555-555555555555";
+        let workspace_id = "66666666-6666-4666-8666-666666666666";
+        let live_id = "77777777-7777-4777-8777-777777777777";
+        let tombstone_id = "88888888-8888-4888-8888-888888888888";
+        let payload = b"%PDF-1.4\n%%EOF\n".to_vec();
+
+        let live_external_id = documents
+            .put(
+                workspace_id,
+                live_id,
+                "invoice.pdf",
+                "application/pdf",
+                &payload,
+            )
+            .unwrap();
+        let live_blob = root.join(&live_external_id);
+        let tombstone_external_id = format!("{workspace_id}/{tombstone_id}.pdf");
+        let tombstone_blob = root.join(&tombstone_external_id);
+        assert!(live_blob.exists());
+
+        {
+            let conn = db::conn(&db);
+            insert_user(&conn, user_id, "solo@example.com", 1);
+            insert_workspace(&conn, workspace_id, "Solo", user_id, &[user_id]);
+            insert_receipt_row(
+                &conn,
+                live_id,
+                user_id,
+                workspace_id,
+                &live_external_id,
+                None,
+            );
+            insert_receipt_row(
+                &conn,
+                tombstone_id,
+                user_id,
+                workspace_id,
+                &tombstone_external_id,
+                Some("2026-11-30T00:00:00Z"),
+            );
+            conn.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![hash_password("Password123!").unwrap(), user_id],
+            )
+            .unwrap();
+        }
+
+        delete_account(&db, &documents, user_id, "Password123!").unwrap();
+
+        assert!(!live_blob.exists(), "the live receipt blob must be removed");
+        assert!(
+            !tombstone_blob.exists(),
+            "a tombstoned receipt blob must stay absent"
+        );
+        let conn = db::conn(&db);
+        let receipts: i64 = conn
+            .query_row("SELECT COUNT(*) FROM receipts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(receipts, 0);
+        let users: i64 = conn
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(users, 0);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// TR-8 (issue #34): a receipt inherited by a surviving shared-workspace owner keeps both its
+    /// row and its blob, and stays readable through the same blob id.
+    #[test]
+    fn account_deletion_keeps_reassigned_receipt_blobs() {
+        let (db, path) = test_db("delete_keeps_reassigned");
+        let (documents, root) = temp_documents("delete_keeps_reassigned");
+        let owner_id = "99999999-9999-4999-8999-999999999999";
+        let member_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let workspace_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let member_receipt_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        let owner_receipt_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+        let payload = b"%PDF-1.4\n%%EOF\n".to_vec();
+
+        let member_external_id = documents
+            .put(
+                workspace_id,
+                member_receipt_id,
+                "member.pdf",
+                "application/pdf",
+                &payload,
+            )
+            .unwrap();
+        let member_blob = root.join(&member_external_id);
+        let owner_external_id = documents
+            .put(
+                workspace_id,
+                owner_receipt_id,
+                "owner.pdf",
+                "application/pdf",
+                &payload,
+            )
+            .unwrap();
+        let owner_blob = root.join(&owner_external_id);
+
+        {
+            let conn = db::conn(&db);
+            insert_user(&conn, owner_id, "owner@example.com", 1);
+            insert_user(&conn, member_id, "member@example.com", 1);
+            insert_workspace(
+                &conn,
+                workspace_id,
+                "Shared",
+                owner_id,
+                &[owner_id, member_id],
+            );
+            insert_receipt_row(
+                &conn,
+                member_receipt_id,
+                member_id,
+                workspace_id,
+                &member_external_id,
+                None,
+            );
+            insert_receipt_row(
+                &conn,
+                owner_receipt_id,
+                owner_id,
+                workspace_id,
+                &owner_external_id,
+                None,
+            );
+            conn.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![hash_password("Password123!").unwrap(), member_id],
+            )
+            .unwrap();
+        }
+
+        delete_account(&db, &documents, member_id, "Password123!").unwrap();
+
+        assert!(member_blob.exists(), "the reassigned blob must survive");
+        assert!(owner_blob.exists(), "the owner's blob must be untouched");
+        let conn = db::conn(&db);
+        let (owner, external_id): (String, String) = conn
+            .query_row(
+                "SELECT userId, externalId FROM receipts WHERE _id = ?1",
+                params![member_receipt_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(owner, owner_id);
+        assert_eq!(documents.get(&external_id).unwrap(), payload);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// TR-9 (issue #34): a failing blob delete aborts before the row pass, so the row (the retry
+    /// index) and its bytes survive and the user can retry.
+    #[test]
+    fn account_deletion_aborts_before_row_deletion_when_a_blob_delete_fails() {
+        #[derive(Debug)]
+        struct FailingDeleteStore;
+
+        impl DocumentStore for FailingDeleteStore {
+            fn kind(&self) -> &'static str {
+                "local"
+            }
+
+            fn put(
+                &self,
+                _workspace_id: &str,
+                _receipt_id: &str,
+                _filename: &str,
+                _mime_type: &str,
+                _bytes: &[u8],
+            ) -> Result<String, String> {
+                Err("not used".to_string())
+            }
+
+            fn get(&self, _external_id: &str) -> Result<Vec<u8>, String> {
+                Err("not used".to_string())
+            }
+
+            fn delete(&self, _external_id: &str) -> Result<(), String> {
+                Err("disk full".to_string())
+            }
+        }
+
+        let (db, path) = test_db("delete_failing_store");
+        let (documents, root) = temp_documents("delete_failing_store");
+        let user_id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        let workspace_id = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+        let receipt_id = "12121212-1212-4212-8212-121212121212";
+        let payload = b"%PDF-1.4\n%%EOF\n".to_vec();
+
+        let external_id = documents
+            .put(
+                workspace_id,
+                receipt_id,
+                "invoice.pdf",
+                "application/pdf",
+                &payload,
+            )
+            .unwrap();
+        let blob = root.join(&external_id);
+
+        {
+            let conn = db::conn(&db);
+            insert_user(&conn, user_id, "failing@example.com", 1);
+            insert_workspace(&conn, workspace_id, "Solo", user_id, &[user_id]);
+            insert_receipt_row(&conn, receipt_id, user_id, workspace_id, &external_id, None);
+            conn.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![hash_password("Password123!").unwrap(), user_id],
+            )
+            .unwrap();
+        }
+
+        let err = delete_account(&db, &FailingDeleteStore, user_id, "Password123!").unwrap_err();
+        assert!(err.contains("disk full"), "unexpected error: {err}");
+        assert!(blob.exists(), "the blob must survive a failed delete");
+        let conn = db::conn(&db);
+        let receipts: i64 = conn
+            .query_row("SELECT COUNT(*) FROM receipts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(receipts, 1);
+        let users: i64 = conn
+            .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(users, 1);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
