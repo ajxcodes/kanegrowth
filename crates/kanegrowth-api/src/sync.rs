@@ -128,6 +128,19 @@ fn apply_defaults(table: &str, values: &mut std::collections::BTreeMap<String, V
             set_if_missing(values, "name", json!(""));
             set_if_missing(values, "accountId", json!(""));
         }
+        "receipts" => {
+            set_if_missing(values, "status", json!("available"));
+            set_if_missing(values, "store", json!("local"));
+            set_if_missing(values, "originalFilename", json!(""));
+            set_if_missing(values, "mimeType", json!("application/octet-stream"));
+            set_if_missing(values, "size", json!(0));
+            set_if_missing(values, "sha256", json!(""));
+            set_if_missing(values, "createdAt", json!(now_iso()));
+        }
+        "transactionReceipts" => {
+            set_if_missing(values, "transactionId", json!(""));
+            set_if_missing(values, "receiptId", json!(""));
+        }
         _ => {}
     }
 }
@@ -429,6 +442,8 @@ pub fn bootstrap(
         transaction_templates: vec![],
         envelope_assignments: vec![],
         import_presets: vec![],
+        receipts: vec![],
+        transaction_receipts: vec![],
     };
 
     // map entity -> field
@@ -445,6 +460,8 @@ pub fn bootstrap(
         ("transactionTemplate", "transactionTemplates"),
         ("envelopeAssignment", "envelopeAssignments"),
         ("importPreset", "importPresets"),
+        ("receipt", "receipts"),
+        ("transactionReceipt", "transactionReceipts"),
     ];
 
     let mut all_cursor: Vec<(String, String)> = Vec::new();
@@ -476,6 +493,8 @@ pub fn bootstrap(
             "transactionTemplates" => snap.transaction_templates = arr,
             "envelopeAssignments" => snap.envelope_assignments = arr,
             "importPresets" => snap.import_presets = arr,
+            "receipts" => snap.receipts = arr,
+            "transactionReceipts" => snap.transaction_receipts = arr,
             _ => {}
         }
     }
@@ -606,6 +625,24 @@ pub fn push(
             });
             // ignore stored status; replay -> noop per plan
             let _ = status;
+            continue;
+        }
+
+        // Issue #25 security: receipt metadata is server-owned. The upload/attach routes mint
+        // `receipts`/`transactionReceipts` rows; a client push could otherwise rewrite `externalId`
+        // (a promoted column) and redirect the blob routes into another workspace. Pull still
+        // carries both entities, so cross-device visibility is unaffected.
+        if matches!(op.entity.as_str(), "receipt" | "transactionReceipt") {
+            results.push(SyncOpResult {
+                op_id: op.op_id.clone(),
+                status: "rejected".to_string(),
+                result_id: None,
+                conflict: None,
+                message: Some(
+                    "receipt metadata is server-owned; use the receipt upload/attach endpoints"
+                        .to_string(),
+                ),
+            });
             continue;
         }
 

@@ -1,0 +1,783 @@
+//! Issue #25: receipt upload/download/attach/detach/delete against the real HTTP surface.
+//!
+//! Every case drives a freshly spawned API server (see `common.rs`) with its own SQLite file and
+//! its own receipts directory, so the assertions can inspect the blob the server actually wrote.
+//! Ports 18180-18188 are reserved for this suite.
+
+mod common;
+use common::*;
+use reqwest::blocking::{multipart, Client, Response};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::process::Child;
+
+/// The 1x1 PNG the plan pins as the image fixture (exact bytes, so `assert_eq!` is meaningful).
+const PNG_BYTES: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+    0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xcf, 0xc0, 0x50,
+    0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+const PDF_BYTES: &[u8] =
+    b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 0/Kids[]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+
+struct TestServer {
+    child: Child,
+    port: u16,
+    db_path: String,
+    receipts_dir: PathBuf,
+}
+
+impl TestServer {
+    fn start(name: &str, port: u16) -> Self {
+        let db = temp_db(name);
+        let receipts_dir = PathBuf::from(format!("{}.receipts", db));
+        let _ = std::fs::remove_dir_all(&receipts_dir);
+        let receipts_dir_arg = receipts_dir.to_string_lossy().to_string();
+        let child = start_server_with_env(
+            &db,
+            port,
+            &[("KANEGROWTH_RECEIPTS_DIR", receipts_dir_arg.as_str())],
+        );
+        wait_health(port);
+        Self {
+            child,
+            port,
+            db_path: db,
+            receipts_dir,
+        }
+    }
+
+    fn client(&self) -> Client {
+        Client::new()
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{}", self.port, path)
+    }
+
+    fn db_path(&self) -> &str {
+        &self.db_path
+    }
+
+    /// The owner of a workspace, so a crafted row can claim the attacker's own workspace.
+    fn workspace_user_id(&self, workspace_id: &str) -> String {
+        let conn = rusqlite::Connection::open(self.db_path()).unwrap();
+        conn.query_row(
+            "SELECT user_id FROM workspace_members WHERE workspace_id = ?1 LIMIT 1",
+            rusqlite::params![workspace_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    fn register(&self, email: &str) -> String {
+        let response = self
+            .client()
+            .post(self.url("/api/v1/auth/register"))
+            .json(&json!({"email": email, "password": "Password123!", "fullName": "Receipts"}))
+            .send()
+            .unwrap();
+        let body: Value = response.json().unwrap();
+        body["data"]["token"].as_str().unwrap().to_string()
+    }
+
+    fn default_workspace(&self, token: &str) -> String {
+        let body: Value = self
+            .client()
+            .get(self.url("/api/v1/workspaces"))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+            .json()
+            .unwrap();
+        body["data"][0]["_id"].as_str().unwrap().to_string()
+    }
+
+    fn create_workspace(&self, token: &str, name: &str) -> String {
+        let body: Value = self
+            .client()
+            .post(self.url("/api/v1/workspaces"))
+            .bearer_auth(token)
+            .json(&json!({ "name": name }))
+            .send()
+            .unwrap()
+            .json()
+            .unwrap();
+        body["data"]["_id"].as_str().unwrap().to_string()
+    }
+
+    fn upload(&self, token: &str, filename: &str, mime: &str, bytes: &[u8]) -> Response {
+        let part = multipart::Part::bytes(bytes.to_vec())
+            .file_name(filename.to_string())
+            .mime_str(mime)
+            .unwrap();
+        self.client()
+            .post(self.url("/api/v1/receipts"))
+            .bearer_auth(token)
+            .multipart(multipart::Form::new().part("receipt", part))
+            .send()
+            .unwrap()
+    }
+
+    fn upload_ok(&self, token: &str, filename: &str, mime: &str, bytes: &[u8]) -> Value {
+        let response = self.upload(token, filename, mime, bytes);
+        assert_eq!(response.status().as_u16(), 200, "upload must succeed");
+        let body: Value = response.json().unwrap();
+        body["data"].clone()
+    }
+
+    fn get_receipt(&self, token: &str, receipt_id: &str) -> Response {
+        self.client()
+            .get(self.url(&format!("/api/v1/receipts/{}", receipt_id)))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+    }
+
+    fn delete_receipt(&self, token: &str, receipt_id: &str) -> Response {
+        self.client()
+            .delete(self.url(&format!("/api/v1/receipts/{}", receipt_id)))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+    }
+
+    fn attach(&self, token: &str, transaction_id: &str, receipt_id: &str) -> Response {
+        self.client()
+            .post(self.url(&format!("/api/v1/transactions/{}/receipts", transaction_id)))
+            .bearer_auth(token)
+            .json(&json!({ "receiptId": receipt_id }))
+            .send()
+            .unwrap()
+    }
+
+    fn detach(&self, token: &str, transaction_id: &str, receipt_id: &str) -> Response {
+        self.client()
+            .delete(self.url(&format!(
+                "/api/v1/transactions/{}/receipts/{}",
+                transaction_id, receipt_id
+            )))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+    }
+
+    fn push_transaction(&self, token: &str, workspace_id: &str, transaction_id: &str) {
+        let body = json!({
+            "workspaceId": workspace_id,
+            "ops": [{
+                "opId": format!("op-{transaction_id}"),
+                "entity": "transaction",
+                "operation": "create",
+                "payload": {
+                    "_id": transaction_id,
+                    "type": "expense",
+                    "amount": 1234,
+                    "date": "2026-11-30",
+                    "workspaceId": workspace_id,
+                    "updatedAt": "2026-11-30T00:00:00Z"
+                }
+            }]
+        });
+        let response = self
+            .client()
+            .post(self.url("/api/v1/sync/push"))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .unwrap();
+        assert!(response.status().is_success());
+        let value: Value = response.json().unwrap();
+        assert_eq!(
+            value["data"]["results"][0]["status"].as_str(),
+            Some("applied")
+        );
+    }
+
+    fn pull(&self, token: &str, workspace_id: &str) -> Value {
+        self.client()
+            .get(self.url(&format!("/api/v1/sync/pull?workspaceId={}", workspace_id)))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+            .json()
+            .unwrap()
+    }
+
+    fn bootstrap(&self, token: &str) -> Value {
+        self.client()
+            .get(self.url("/api/v1/sync/bootstrap"))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+            .json()
+            .unwrap()
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.receipts_dir);
+    }
+}
+
+fn changes(page: &Value) -> Vec<Value> {
+    page["data"]["changes"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn tombstones(page: &Value) -> Vec<Value> {
+    page["data"]["tombstones"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// TR-10: a PDF round-trips byte-for-byte with its stored MIME type and original filename.
+#[test]
+fn upload_get_round_trip_preserves_bytes_and_mime() {
+    let server = TestServer::start("receipts_roundtrip", 18180);
+    let token = server.register("roundtrip@example.com");
+    let pdf_bytes = PDF_BYTES;
+
+    let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", pdf_bytes);
+    let receipt_id = uploaded["_id"].as_str().unwrap().to_string();
+    assert_eq!(uploaded["originalFilename"].as_str(), Some("invoice.pdf"));
+    assert_eq!(uploaded["mimeType"].as_str(), Some("application/pdf"));
+    assert_eq!(uploaded["size"].as_i64(), Some(PDF_BYTES.len() as i64));
+    assert!(uploaded["createdAt"].as_str().is_some());
+    assert!(uploaded["updatedAt"].as_str().is_some());
+    assert!(uploaded["workspaceId"].as_str().is_some());
+
+    let get_resp = server.get_receipt(&token, &receipt_id);
+    assert_eq!(get_resp.status().as_u16(), 200);
+    assert_eq!(
+        get_resp.headers()["content-type"].to_str().unwrap(),
+        "application/pdf"
+    );
+    let disposition = get_resp.headers()["content-disposition"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        disposition.contains("invoice.pdf"),
+        "Content-Disposition must carry the original filename: {disposition}"
+    );
+    let got = get_resp.bytes().unwrap().to_vec();
+    assert_eq!(
+        got, pdf_bytes,
+        "download must return the exact uploaded bytes"
+    );
+
+    // One blob per upload, under the receipt's workspace.
+    let workspace_id = uploaded["workspaceId"].as_str().unwrap().to_string();
+    assert_eq!(
+        std::fs::read_dir(server.receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        1
+    );
+
+    // The same bytes uploaded twice dedupe to the same receipt (one blob, one row).
+    let again = server.upload_ok(&token, "invoice-again.pdf", "application/pdf", PDF_BYTES);
+    assert_eq!(again["_id"].as_str(), Some(receipt_id.as_str()));
+    assert_eq!(
+        std::fs::read_dir(server.receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        1
+    );
+
+    // PNGs round-trip too (the accept list is not PDF-only).
+    let png = server.upload_ok(&token, "receipt.png", "image/png", PNG_BYTES);
+    let png_resp = server.get_receipt(&token, png["_id"].as_str().unwrap());
+    assert_eq!(
+        png_resp.headers()["content-type"].to_str().unwrap(),
+        "image/png"
+    );
+    assert_eq!(png_resp.bytes().unwrap().to_vec(), PNG_BYTES);
+}
+
+/// TR-11: attach is visible in the pull; detach tombstones it.
+#[test]
+fn attach_detach_round_trips_through_sync_pull() {
+    let server = TestServer::start("receipts_attach", 18181);
+    let token = server.register("attach@example.com");
+    let workspace_id = server.default_workspace(&token);
+    server.push_transaction(&token, &workspace_id, "txn-receipt-1");
+
+    let receipt = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = receipt["_id"].as_str().unwrap().to_string();
+    let link_id = format!("txn-receipt-1:{}", receipt_id);
+
+    let attached = server.attach(&token, "txn-receipt-1", &receipt_id);
+    assert_eq!(attached.status().as_u16(), 200);
+
+    let page = server.pull(&token, &workspace_id);
+    let changes = changes(&page);
+    assert!(
+        changes
+            .iter()
+            .any(|c| c["entity"] == "receipt" && c["doc"]["_id"] == receipt_id.as_str()),
+        "receipt missing from pull: {changes:?}"
+    );
+    assert!(
+        changes
+            .iter()
+            .any(|c| c["entity"] == "transactionReceipt" && c["doc"]["_id"] == link_id),
+        "link missing from pull: {changes:?}"
+    );
+
+    // Bootstrap carries both new collections too, so a fresh client seeds the same state.
+    let bootstrap = server.bootstrap(&token);
+    assert!(bootstrap["data"]["receipts"].is_array());
+    assert!(bootstrap["data"]["transactionReceipts"].is_array());
+    assert_eq!(
+        bootstrap["data"]["receipts"][0]["_id"].as_str(),
+        Some(receipt_id.as_str())
+    );
+
+    let detached = server.detach(&token, "txn-receipt-1", &receipt_id);
+    assert_eq!(detached.status().as_u16(), 200);
+
+    let page = server.pull(&token, &workspace_id);
+    let tombstones = tombstones(&page);
+    assert!(
+        tombstones
+            .iter()
+            .any(|t| t["entity"] == "transactionReceipt" && t["_id"] == link_id),
+        "detach must emit a tombstone: {tombstones:?}"
+    );
+
+    // Detaching again is a no-op that still reports success (the queue may replay it).
+    assert_eq!(
+        server
+            .detach(&token, "txn-receipt-1", &receipt_id)
+            .status()
+            .as_u16(),
+        200
+    );
+}
+
+/// TR-12: a non-member can neither read the blob nor attach the receipt.
+#[test]
+fn workspace_isolation_blocks_foreign_reads_and_attaches() {
+    let server = TestServer::start("receipts_isolation", 18182);
+    let token_a = server.register("owner@example.com");
+    let token_b = server.register("stranger@example.com");
+
+    let receipt = server.upload_ok(&token_a, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = receipt["_id"].as_str().unwrap().to_string();
+
+    let foreign_get = server.get_receipt(&token_b, &receipt_id);
+    assert_eq!(
+        foreign_get.status().as_u16(),
+        403,
+        "a non-member must not read the blob"
+    );
+    let foreign_attach = server.attach(&token_b, "txn-not-mine", &receipt_id);
+    assert_eq!(
+        foreign_attach.status().as_u16(),
+        403,
+        "a non-member must not attach"
+    );
+
+    // Nor may they delete it.
+    assert_eq!(
+        server
+            .delete_receipt(&token_b, &receipt_id)
+            .status()
+            .as_u16(),
+        403
+    );
+    // The owner still can.
+    assert_eq!(
+        server.get_receipt(&token_a, &receipt_id).status().as_u16(),
+        200
+    );
+}
+
+/// TR-13: a referenced receipt is refused with 409 and its blob survives; once detached the
+/// delete removes the blob and tombstones the row.
+#[test]
+fn delete_refuses_a_referenced_receipt_with_409() {
+    let server = TestServer::start("receipts_delete", 18183);
+    let token = server.register("delete@example.com");
+    let workspace_id = server.default_workspace(&token);
+    server.push_transaction(&token, &workspace_id, "txn-delete-1");
+
+    let receipt = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = receipt["_id"].as_str().unwrap().to_string();
+    let receipts_dir = &server.receipts_dir;
+    assert_eq!(
+        server
+            .attach(&token, "txn-delete-1", &receipt_id)
+            .status()
+            .as_u16(),
+        200
+    );
+
+    let del = server.delete_receipt(&token, &receipt_id);
+    assert_eq!(del.status().as_u16(), 409);
+    let body: Value = del.json().unwrap();
+    assert_eq!(body["success"], json!(false));
+    assert!(body["message"].as_str().unwrap().contains("attached"));
+    assert_eq!(
+        std::fs::read_dir(receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        1,
+        "the blob must survive a refused delete"
+    );
+    assert_eq!(
+        server.get_receipt(&token, &receipt_id).status().as_u16(),
+        200
+    );
+
+    assert_eq!(
+        server
+            .detach(&token, "txn-delete-1", &receipt_id)
+            .status()
+            .as_u16(),
+        200
+    );
+
+    let del = server.delete_receipt(&token, &receipt_id);
+    assert_eq!(del.status().as_u16(), 200);
+    assert_eq!(
+        server.get_receipt(&token, &receipt_id).status().as_u16(),
+        404
+    );
+    // Only an empty workspace directory remains.
+    assert_eq!(
+        std::fs::read_dir(receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        0
+    );
+
+    let page = server.pull(&token, &workspace_id);
+    let tombstones = tombstones(&page);
+    assert!(
+        tombstones
+            .iter()
+            .any(|t| t["entity"] == "receipt" && t["_id"] == receipt_id.as_str()),
+        "a deleted receipt must tombstone: {tombstones:?}"
+    );
+}
+
+/// TR-14: the size and type verdicts the upload queue turns into a terminal `rejected`.
+#[test]
+fn upload_rejects_oversize_and_disallowed_types_terminally() {
+    let server = TestServer::start("receipts_limits", 18184);
+    let token = server.register("limits@example.com");
+
+    // Just under the 5 MiB limit passes (and proves the 2 MiB axum default was raised).
+    let fits = vec![0u8; 5 * 1024 * 1024 - 1024];
+    assert_eq!(
+        server
+            .upload(&token, "fits.pdf", "application/pdf", &fits)
+            .status()
+            .as_u16(),
+        200
+    );
+
+    let too_big = vec![0u8; 5 * 1024 * 1024 + 1];
+    let too_big = server.upload(&token, "toolarge.pdf", "application/pdf", &too_big);
+    assert_eq!(too_big.status().as_u16(), 413);
+    let json: Value = too_big.json().unwrap();
+    assert_eq!(
+        json["message"].as_str(),
+        Some("Receipt file exceeds the 5 MB size limit")
+    );
+
+    let gif = server.upload(&token, "receipt.gif", "image/gif", b"GIF89a");
+    assert_eq!(gif.status().as_u16(), 400);
+    let body: Value = gif.json().unwrap();
+    assert_eq!(
+        body["message"].as_str(),
+        Some("Receipt must be a JPEG, PNG, WebP image, or PDF")
+    );
+
+    // Nothing rejected was written to the store.
+    let workspace_id = server.default_workspace(&token);
+    assert_eq!(
+        std::fs::read_dir(server.receipts_dir.join(&workspace_id))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+/// TR-21: replaying an attach is idempotent, and a transaction that has not synced yet can still
+/// take the link (the queue must not burn a receipt waiting for the transaction push).
+#[test]
+fn attach_is_idempotent_and_accepts_a_not_yet_synced_transaction() {
+    let server = TestServer::start("receipts_idempotent", 18185);
+    let token = server.register("idempotent@example.com");
+    let workspace_id = server.default_workspace(&token);
+
+    let receipt = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = receipt["_id"].as_str().unwrap().to_string();
+
+    let first = server.attach(&token, "txn-not-synced", &receipt_id);
+    assert_eq!(first.status().as_u16(), 200);
+    let second = server.attach(&token, "txn-not-synced", &receipt_id);
+    assert_eq!(
+        second.status().as_u16(),
+        200,
+        "a replayed attach must succeed"
+    );
+
+    let page = server.pull(&token, &workspace_id);
+    let links: Vec<Value> = changes(&page)
+        .into_iter()
+        .filter(|c| c["entity"] == "transactionReceipt")
+        .collect();
+    assert_eq!(
+        links.len(),
+        1,
+        "a replayed attach must not duplicate the link"
+    );
+    let expected_link_id = format!("txn-not-synced:{}", receipt_id);
+    assert_eq!(
+        links[0]["doc"]["_id"].as_str(),
+        Some(expected_link_id.as_str())
+    );
+}
+
+/// Issue #25 review remediation: receipt metadata is server-owned. A client push for either
+/// entity is rejected, so it cannot mint a row (or rewrite `externalId`) that the blob routes
+/// would later resolve.
+#[test]
+fn client_push_cannot_create_receipt_metadata() {
+    let server = TestServer::start("receipts_push_guard", 18186);
+    let token = server.register("pushguard@example.com");
+    let workspace_id = server.default_workspace(&token);
+
+    let body = json!({
+        "workspaceId": workspace_id,
+        "ops": [
+            {
+                "opId": "op-receipt-forged",
+                "entity": "receipt",
+                "operation": "create",
+                "payload": {
+                    "_id": "forged-receipt",
+                    "workspaceId": workspace_id,
+                    "externalId": format!("{}/victim.pdf", workspace_id),
+                    "mimeType": "application/pdf",
+                    "originalFilename": "victim.pdf",
+                    "size": 32,
+                    "updatedAt": "2026-11-30T00:00:00Z"
+                }
+            },
+            {
+                "opId": "op-link-forged",
+                "entity": "transactionReceipt",
+                "operation": "create",
+                "payload": {
+                    "_id": "txn-1:forged-receipt",
+                    "transactionId": "txn-1",
+                    "receiptId": "forged-receipt",
+                    "workspaceId": workspace_id,
+                    "updatedAt": "2026-11-30T00:00:00Z"
+                }
+            }
+        ]
+    });
+    let response = server
+        .client()
+        .post(server.url("/api/v1/sync/push"))
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .unwrap();
+    assert!(response.status().is_success());
+    let value: Value = response.json().unwrap();
+    let results = value["data"]["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    for result in results {
+        assert_eq!(result["status"].as_str(), Some("rejected"), "{result}");
+        assert!(
+            result["message"].as_str().unwrap().contains("server-owned"),
+            "{result}"
+        );
+    }
+
+    // The forged row was never created: no GET, no pull, no metadata.
+    assert_eq!(
+        server
+            .get_receipt(&token, "forged-receipt")
+            .status()
+            .as_u16(),
+        404
+    );
+    let page = server.pull(&token, &workspace_id);
+    let changes = changes(&page);
+    assert!(!changes.iter().any(|c| c["doc"]["_id"] == "forged-receipt"));
+    assert!(!changes
+        .iter()
+        .any(|c| c["doc"]["_id"] == "txn-1:forged-receipt"));
+}
+
+/// Issue #25 review remediation (defense in depth): even a row seeded with a foreign `externalId`
+/// must not let a workspace member read or delete another workspace's blob. Authorization passes
+/// against the crafted row's workspace; the blob path must still be server-owned.
+#[test]
+fn crafted_external_id_cannot_read_or_delete_a_foreign_blob() {
+    let server = TestServer::start("receipts_forged_external", 18187);
+    let victim_token = server.register("victim@example.com");
+    let attacker_token = server.register("attacker@example.com");
+    let victim_workspace = server.default_workspace(&victim_token);
+    let attacker_workspace = server.default_workspace(&attacker_token);
+
+    let victim = server.upload_ok(&victim_token, "victim.pdf", "application/pdf", PDF_BYTES);
+    let victim_id = victim["_id"].as_str().unwrap().to_string();
+    let victim_external_id = format!("{}/{}.pdf", victim_workspace, victim_id);
+    assert!(
+        server.receipts_dir.join(&victim_external_id).exists(),
+        "the victim blob must exist before the attack"
+    );
+
+    let attacker_user = server.workspace_user_id(&attacker_workspace);
+    let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+    conn.execute(
+        "INSERT INTO receipts (_id, userId, workspaceId, originalFilename, mimeType, size, sha256, \
+         store, externalId, status, createdAt, data, updatedAt, deletedAt, _localUpdatedAt, _dirty, \
+         _syncState) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,NULL,?13,0,'synced')",
+        rusqlite::params![
+            "crafted-receipt",
+            attacker_user,
+            attacker_workspace,
+            "victim.pdf",
+            "application/pdf",
+            PDF_BYTES.len() as i64,
+            "0".repeat(64),
+            "local",
+            victim_external_id,
+            "available",
+            "2026-11-30T00:00:00Z",
+            "{}",
+            "2026-11-30T00:00:00Z",
+        ],
+    )
+    .unwrap();
+    drop(conn);
+
+    let foreign_get = server.get_receipt(&attacker_token, "crafted-receipt");
+    assert!(
+        matches!(foreign_get.status().as_u16(), 403 | 404),
+        "an inconsistent externalId must not resolve: {}",
+        foreign_get.status()
+    );
+    let body = foreign_get.bytes().unwrap();
+    assert_ne!(
+        body.as_ref(),
+        PDF_BYTES,
+        "no foreign blob bytes may leak through a crafted externalId"
+    );
+
+    let foreign_delete = server.delete_receipt(&attacker_token, "crafted-receipt");
+    assert!(
+        matches!(foreign_delete.status().as_u16(), 403 | 404),
+        "a crafted externalId must not authorize a foreign delete: {}",
+        foreign_delete.status()
+    );
+    assert!(
+        server.receipts_dir.join(&victim_external_id).exists(),
+        "the victim blob must survive the refused delete"
+    );
+    assert_eq!(
+        server
+            .get_receipt(&victim_token, &victim_id)
+            .status()
+            .as_u16(),
+        200
+    );
+}
+
+/// Issue #25 review remediation: `Content-Length` comes from the bytes actually served, so a row
+/// with a forged `size` (which a client could once push) cannot desynchronise the body or panic
+/// hyper.
+#[test]
+fn a_size_mismatch_serves_the_real_bytes_without_panicking() {
+    let server = TestServer::start("receipts_size_mismatch", 18188);
+    let token = server.register("sizemismatch@example.com");
+
+    let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = uploaded["_id"].as_str().unwrap().to_string();
+
+    let conn = rusqlite::Connection::open(server.db_path()).unwrap();
+    conn.execute(
+        "UPDATE receipts SET size = ?1 WHERE _id = ?2",
+        rusqlite::params![9_000_000_000i64, &receipt_id],
+    )
+    .unwrap();
+    drop(conn);
+
+    let response = server.get_receipt(&token, &receipt_id);
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(
+        response.headers()["content-length"].to_str().unwrap(),
+        PDF_BYTES.len().to_string()
+    );
+    assert_eq!(response.bytes().unwrap().to_vec(), PDF_BYTES);
+
+    // A second request proves the connection/task survived the mismatched row.
+    let again = server.get_receipt(&token, &receipt_id);
+    assert_eq!(again.status().as_u16(), 200);
+    assert_eq!(again.bytes().unwrap().to_vec(), PDF_BYTES);
+}
+
+/// Adoption across workspaces must move the blob, because `externalId` is part of the server-owned
+/// identity (`<workspaceId>/<receiptId><ext>`). A receipt that kept pointing at its old workspace
+/// would be unreadable once the row's workspace changed.
+#[test]
+fn adoption_moves_the_blob_into_the_transaction_workspace() {
+    let server = TestServer::start("receipts_adoption", 18189);
+    let token = server.register("adoption@example.com");
+    let oldest_workspace = server.default_workspace(&token);
+    let second_workspace = server.create_workspace(&token, "Second household");
+    assert_ne!(oldest_workspace, second_workspace);
+
+    server.push_transaction(&token, &second_workspace, "txn-adopt-1");
+    let receipt = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
+    let receipt_id = receipt["_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        receipt["workspaceId"].as_str(),
+        Some(oldest_workspace.as_str())
+    );
+
+    let old_external_id = format!("{}/{}.pdf", oldest_workspace, receipt_id);
+    assert!(server.receipts_dir.join(&old_external_id).exists());
+
+    assert_eq!(
+        server
+            .attach(&token, "txn-adopt-1", &receipt_id)
+            .status()
+            .as_u16(),
+        200
+    );
+
+    let new_external_id = format!("{}/{}.pdf", second_workspace, receipt_id);
+    assert!(
+        server.receipts_dir.join(&new_external_id).exists(),
+        "adoption must move the blob into the transaction's workspace"
+    );
+    assert!(
+        !server.receipts_dir.join(&old_external_id).exists(),
+        "the old blob must be removed after the move"
+    );
+
+    let response = server.get_receipt(&token, &receipt_id);
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.bytes().unwrap().to_vec(), PDF_BYTES);
+}

@@ -21,6 +21,12 @@ pub struct Config {
     /// Lifetime of an issued offline grant in seconds. Defaults to and is clamped to the
     /// refresh-token lifetime, so a grant can never outlive the credential it was issued with.
     pub offline_grant_ttl_secs: i64,
+    /// Issue #25: which `DocumentStore` adapter owns receipt blobs. `local` (the default) needs no
+    /// extra service; `paperless` lands in #29 and fails fast until then.
+    pub document_store: String,
+    /// Root directory the `local` adapter writes into. Defaults to `<db directory>/receipts`,
+    /// i.e. the container's `/data/receipts` mount.
+    pub receipts_dir: String,
 }
 
 /// Manual `Debug`: the signing key is a secret, so it must never appear in a log line. Every
@@ -53,6 +59,8 @@ impl std::fmt::Debug for Config {
                     .map(|_| "<redacted>"),
             )
             .field("offline_grant_ttl_secs", &self.offline_grant_ttl_secs)
+            .field("document_store", &self.document_store)
+            .field("receipts_dir", &self.receipts_dir)
             .finish()
     }
 }
@@ -121,6 +129,29 @@ impl Config {
             .unwrap_or(refresh_ttl_secs)
             .min(refresh_ttl_secs);
 
+        // Issue #25: receipts live in a `DocumentStore`. `local` is the default and needs no extra
+        // service; the Paperless adapter (#29) plugs into the same port. The blob root defaults to
+        // a sibling of the SQLite file so a single `/data` volume holds both, and a relative db
+        // path (the dev default) resolves to `./receipts`.
+        let document_store = env::var("KANEGROWTH_DOCUMENT_STORE")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "local".to_string());
+        let receipts_dir = env::var("KANEGROWTH_RECEIPTS_DIR")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                std::path::Path::new(&db_path)
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("receipts")
+                    .to_string_lossy()
+                    .into_owned()
+            });
+
         Self {
             bind,
             db_path,
@@ -135,6 +166,8 @@ impl Config {
             dev_auth_tokens,
             offline_grant_private_key,
             offline_grant_ttl_secs,
+            document_store,
+            receipts_dir,
         }
     }
 }

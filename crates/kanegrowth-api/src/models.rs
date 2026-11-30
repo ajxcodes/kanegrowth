@@ -331,6 +331,10 @@ pub struct BootstrapSnapshot {
     pub envelope_assignments: Vec<Value>,
     #[serde(rename = "importPresets", default)]
     pub import_presets: Vec<Value>,
+    #[serde(default)]
+    pub receipts: Vec<Value>,
+    #[serde(rename = "transactionReceipts", default)]
+    pub transaction_receipts: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,4 +350,28 @@ pub struct PullPage {
 pub struct PushResponse {
     pub results: Vec<SyncOpResult>,
     pub checkpoint: String,
+}
+
+/// Issue #25: the wire shape the receipt client already expects (see `lib/types/api.ts`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReceiptDto {
+    #[serde(rename = "_id")]
+    pub id: String,
+    #[serde(rename = "originalFilename")]
+    pub original_filename: String,
+    #[serde(rename = "mimeType")]
+    pub mime_type: String,
+    pub size: i64,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+    #[serde(rename = "workspaceId", skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AttachReceiptRequest {
+    #[serde(rename = "receiptId")]
+    pub receipt_id: String,
 }

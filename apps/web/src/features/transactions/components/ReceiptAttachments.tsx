@@ -13,6 +13,7 @@ import {
     type ReceiptUploadEntry,
 } from '@platform/sync/receiptUploadQueue'
 import { tableInvalidationBus } from '@lib/tableInvalidationBus'
+import { cacheAttachedReceiptMetadata, forgetReceiptMetadata } from '@platform/db/receiptMetadata'
 import {
     attachReceiptToTransaction,
     deleteReceipt,
@@ -292,6 +293,22 @@ const ReceiptAttachments = ({
                 }))
                 onChange([...receipts, ...newReceipts])
                 for (const entry of uploaded) {
+                    // Issue #25: the queued upload reached `uploaded` on the server, so cache the
+                    // metadata locally too - otherwise the same receipt would be invisible until
+                    // the next pull.
+                    try {
+                        await cacheAttachedReceiptMetadata(db, {
+                            transactionId: entry.transactionId,
+                            receipt: {
+                                _id: entry.serverReceiptId as string,
+                                originalFilename: entry.filename,
+                                mimeType: entry.mimeType,
+                                size: 0,
+                            },
+                        })
+                    } catch {
+                        // best-effort; the next pull converges the row
+                    }
                     await queue.remove(entry.id)
                 }
                 toast.success(uploaded.length === 1 ? 'Queued receipt uploaded' : 'Queued receipts uploaded')
@@ -383,6 +400,15 @@ const ReceiptAttachments = ({
                 const receipt = await uploadReceipt(file)
                 await attachReceiptToTransaction(transactionId, receipt._id)
                 uploaded.push(receipt)
+                // Issue #25: mirror the server's confirmation into the synced local tables so the
+                // receipt survives an offline reload. Best-effort - a local-store failure must never
+                // turn a confirmed upload into an error toast or a lost receipt.
+                try {
+                    const localDb = db ?? (await getLocalDb())
+                    await cacheAttachedReceiptMetadata(localDb, { transactionId, receipt })
+                } catch {
+                    // ignore: the next `/sync/pull` will converge this row anyway
+                }
             }
             onChange([...receipts, ...uploaded])
             toast.success(uploaded.length === 1 ? 'Receipt attached' : 'Receipts attached')
@@ -401,6 +427,13 @@ const ReceiptAttachments = ({
         try {
             await detachReceiptFromTransaction(transactionId, receiptId)
             onChange(receipts.filter((receipt) => receipt._id !== receiptId))
+            // Issue #25: mirror the detach into the local link table (a tombstone), best-effort.
+            try {
+                const localDb = db ?? (await getLocalDb())
+                await forgetReceiptMetadata(localDb, { transactionId, receiptId })
+            } catch {
+                // the next pull tombstones it anyway
+            }
             toast.success('Receipt detached')
         } catch (err) {
             toast.error(getApiErrorMessage(err, 'Failed to detach receipt'))
@@ -419,6 +452,13 @@ const ReceiptAttachments = ({
         try {
             await deleteReceipt(receiptId)
             onChange(receipts.filter((receipt) => receipt._id !== receiptId))
+            // Issue #25: drop the orphan's metadata locally too (the server tombstoned the row).
+            try {
+                const localDb = db ?? (await getLocalDb())
+                await forgetReceiptMetadata(localDb, { receiptId })
+            } catch {
+                // the next pull tombstones it anyway
+            }
             toast.success('Receipt deleted')
         } catch (err) {
             toast.error(getApiErrorMessage(err, 'Failed to delete receipt'))

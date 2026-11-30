@@ -13,7 +13,7 @@ fn migrations_initialize_cleanly() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
     let user_columns: Vec<String> = {
         let mut stmt = conn.prepare("PRAGMA table_info(users)").unwrap();
         let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
@@ -86,7 +86,7 @@ fn migrations_persist_across_reopen() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
     let count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM users WHERE email='p@example.com'",
@@ -107,7 +107,7 @@ fn migration_0011_creates_household_attribution_schema() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
     for table in ["workspace_invites", "activity_log"] {
         let count: i64 = conn
             .query_row(
@@ -124,6 +124,66 @@ fn migration_0011_creates_household_attribution_schema() {
         rows.filter_map(|r| r.ok()).collect()
     };
     assert!(columns.iter().any(|c| c == "actor_id"));
+    let _ = srv.kill();
+    let _ = srv.wait();
+}
+
+/// Issue #25: migration 12 adds the synced receipt metadata and its transaction links.
+#[test]
+fn receipt_tables_exist_after_migrations() {
+    let db = temp_db("mig_receipts");
+    let mut srv = start_server(&db, 18095);
+    wait_health(18095);
+    let conn = Connection::open(&db).unwrap();
+    let v: i64 = conn
+        .query_row("PRAGMA user_version;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 12);
+    for table in ["receipts", "transactionReceipts"] {
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "missing table {table}");
+    }
+    let receipt_columns: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(receipts)").unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    for column in [
+        "userId",
+        "workspaceId",
+        "originalFilename",
+        "mimeType",
+        "size",
+        "sha256",
+        "store",
+        "externalId",
+        "status",
+        "createdAt",
+    ] {
+        assert!(
+            receipt_columns.iter().any(|c| c == column),
+            "missing receipts column {column}"
+        );
+    }
+    let link_columns: Vec<String> = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(transactionReceipts)")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    for column in ["transactionId", "receiptId"] {
+        assert!(
+            link_columns.iter().any(|c| c == column),
+            "missing transactionReceipts column {column}"
+        );
+    }
     let _ = srv.kill();
     let _ = srv.wait();
 }

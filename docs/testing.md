@@ -27,6 +27,18 @@ suite as they land.
 suite (spec path, `--grep`, `--project`, `continue-on-error`), if the root config stops
 discovering `e2e/`, or if the standalone artifact stops being reused.
 
+## API integration suites (Rust)
+
+`cargo test --workspace` spawns the real `kanegrowth-api` binary per test against its own SQLite
+file and receipts directory, then drives it over HTTP:
+
+- `crates/kanegrowth-api/tests/receipts.rs` — issue #25 receipt upload/download/attach/detach/delete,
+  workspace isolation, the 409-while-referenced conflict and the size/type verdicts
+  (`cargo test -p kanegrowth-api --test receipts`). See [docs/receipts.md](receipts.md).
+- `crates/kanegrowth-api/tests/migrations.rs` — migration versions and the tables each one creates.
+- `crates/kanegrowth-api/tests/arch_boundaries.rs` — no SQL in `main.rs`, no DB/HTTP deps in the
+  domain modules.
+
 ## Determinism
 
 - The bundle under test is the artifact built once by the `frontend` job

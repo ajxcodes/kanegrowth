@@ -50,7 +50,8 @@ const deserializeData = async <T>(db: LocalDb, data: string): Promise<T> => {
  * flush attempt even if this tab later closes (Sprint 13.8) - see `pwa/backgroundSync.ts`. */
 const outboxOptions = { onEnqueued: () => void registerBackgroundSync() }
 
-/** The syncable entity tables created by migration 0001 (see `sql/0001_init.sql`). */
+/** The syncable entity tables created by migration 0001 (see `sql/0001_init.sql`), plus the
+ * issue #25 receipt metadata tables (`sql/0012_receipt_sync.sql`). */
 export type SyncableTableName =
   | 'accounts'
   | 'transactions'
@@ -64,6 +65,8 @@ export type SyncableTableName =
   | 'transactionTemplates'
   | 'envelopeAssignments'
   | 'importPresets'
+  | 'receipts'
+  | 'transactionReceipts'
 
 export interface SyncableRecord {
   _id: string
@@ -134,6 +137,21 @@ const PROMOTED_COLUMNS: Record<SyncableTableName, readonly string[]> = {
   envelopeAssignments: ['userId', 'workspaceId', 'kind', 'envelopeId', 'month', 'amountMinor'],
   // Migration 0010 personal column-mapping presets; name/accountId NOT NULL, defaults applied.
   importPresets: ['userId', 'accountId', 'name'],
+  // Migration 0012 receipt metadata (issue #25). Blobs are not synced - only these columns and the
+  // document body, so a receipt attached on one device shows up on another.
+  receipts: [
+    'userId',
+    'workspaceId',
+    'originalFilename',
+    'mimeType',
+    'size',
+    'sha256',
+    'store',
+    'externalId',
+    'status',
+    'createdAt',
+  ],
+  transactionReceipts: ['userId', 'workspaceId', 'transactionId', 'receiptId'],
 }
 
 /** Mirrors the Mongoose schema defaults for promoted fields that are optional on the wire but NOT NULL locally. */
@@ -230,7 +248,7 @@ export class Repository<T extends SyncableRecord> {
   }
 
   /**
-   * Applies a pull tombstone (see `backend/services/syncService.ts` `SyncTombstone`) to the local row.
+   * Applies a pull tombstone (a `SyncTombstone` from `/sync/pull`) to the local row.
    * A no-op if the row was never seeded locally - nothing to tombstone, and the promoted `NOT NULL`
    * columns (e.g. `accounts.userId`) leave no safe way to insert a placeholder row from a bare `_id`.
    */

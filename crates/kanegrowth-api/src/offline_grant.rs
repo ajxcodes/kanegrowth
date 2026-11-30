@@ -100,6 +100,8 @@ mod tests {
             dev_auth_tokens: false,
             offline_grant_private_key: private_key,
             offline_grant_ttl_secs: ttl_secs,
+            document_store: "local".to_string(),
+            receipts_dir: "receipts".to_string(),
         }
     }
 

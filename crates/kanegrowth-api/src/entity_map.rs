@@ -11,6 +11,8 @@ pub const ENTITY_TABLES: &[(&str, &str)] = &[
     ("transactionTemplate", "transactionTemplates"),
     ("envelopeAssignment", "envelopeAssignments"),
     ("importPreset", "importPresets"),
+    ("receipt", "receipts"),
+    ("transactionReceipt", "transactionReceipts"),
 ];
 
 pub fn table_for_entity(entity: &str) -> Option<&'static str> {
@@ -54,6 +56,8 @@ pub fn all_entities() -> &'static [&'static str] {
         "transactionTemplate",
         "envelopeAssignment",
         "importPreset",
+        "receipt",
+        "transactionReceipt",
     ]
 }
 
@@ -71,6 +75,8 @@ pub fn all_tables() -> &'static [&'static str] {
         "transactionTemplates",
         "envelopeAssignments",
         "importPresets",
+        "receipts",
+        "transactionReceipts",
     ]
 }
 
@@ -145,6 +151,19 @@ pub fn promoted_columns(table: &str) -> &'static [&'static str] {
             "amountMinor",
         ],
         "importPresets" => &["userId", "accountId", "name"],
+        "receipts" => &[
+            "userId",
+            "workspaceId",
+            "originalFilename",
+            "mimeType",
+            "size",
+            "sha256",
+            "store",
+            "externalId",
+            "status",
+            "createdAt",
+        ],
+        "transactionReceipts" => &["userId", "workspaceId", "transactionId", "receiptId"],
         _ => &[],
     }
 }
@@ -156,7 +175,7 @@ mod tests {
     fn entity_table_roundtrip() {
         assert_eq!(table_for_entity("account"), Some("accounts"));
         assert_eq!(entity_for_table("accounts"), Some("account"));
-        assert_eq!(all_tables().len(), 12);
+        assert_eq!(all_tables().len(), 14);
         assert!(promoted_columns("accounts").contains(&"currentBalance"));
     }
     #[test]

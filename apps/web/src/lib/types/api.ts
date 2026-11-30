@@ -71,6 +71,10 @@ export interface Receipt {
     mimeType: string
     size: number
     createdAt?: string
+    /** Issue #25: server-assigned metadata version, present on synced/pulled receipts. */
+    updatedAt?: string
+    /** Issue #25: the owning workspace; the upload response and pulled metadata both carry it. */
+    workspaceId?: string
 }
 
 // --- Legacy Income/Expense models (frozen; superseded by the unified Transaction) ---
