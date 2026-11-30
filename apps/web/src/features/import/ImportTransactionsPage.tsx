@@ -15,6 +15,8 @@ import { BRAND } from '@lib/brand'
 import { IMPORT_ACCEPT, validateImportFile } from './importApi'
 import { buildWorkspaceBodyFields } from '@lib/workspaceScope'
 import { useImportTransactionsData } from './hooks/useImportTransactionsData'
+import { useImportPresetsData, type ImportPreset } from './hooks/useImportPresetsData'
+import { useAccountsData } from '@features/accounts/hooks/useAccountsData'
 
 type WizardStep = 'upload' | 'mapping' | 'account' | 'preview' | 'done'
 
@@ -62,6 +64,7 @@ const ImportTransactions = () => {
     const fileInputRef = useRef<HTMLInputElement>(null)
     const { activeWorkspaceId, canEdit, isPersonal, activeWorkspace } = useWorkspace()
     const { parseImportFile, previewImport, commitImport } = useImportTransactionsData()
+    const { accounts } = useAccountsData()
 
     const [step, setStep] = useState<WizardStep>('upload')
     const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -75,6 +78,29 @@ const ImportTransactions = () => {
     const [mergedCount, setMergedCount] = useState(0)
     const [loading, setLoading] = useState(false)
     const [delimiterChoice, setDelimiterChoice] = useState<ImportDelimiter | 'auto'>('auto')
+
+    // Column-mapping presets are personal and scoped to the chosen account. Before the wizard's
+    // account step runs, default to the first non-archived account so saved presets are never hidden.
+    const [presetAccountId, setPresetAccountId] = useState('')
+    const [presetName, setPresetName] = useState('')
+    const [selectedPresetId, setSelectedPresetId] = useState('')
+    const [savingPreset, setSavingPreset] = useState(false)
+
+    const presetAccountOptions = useMemo(
+        () =>
+            (accounts ?? [])
+                .filter((account) => !account.isArchived || account._id === accountId)
+                .map((account) => ({ value: account._id, label: account.name })),
+        [accounts, accountId]
+    )
+    const effectivePresetAccountId = presetAccountId || accountId || presetAccountOptions[0]?.value || ''
+    const {
+        presets,
+        savePreset,
+        renamePreset,
+        deletePreset,
+    } = useImportPresetsData(effectivePresetAccountId)
+    const selectedPreset = presets?.find((preset) => preset._id === selectedPresetId)
 
     const workspaceFields = useMemo(
         () => buildWorkspaceBodyFields(activeWorkspaceId),
@@ -100,6 +126,9 @@ const ImportTransactions = () => {
         setImportedCount(0)
         setMergedCount(0)
         setDelimiterChoice('auto')
+        setPresetAccountId('')
+        setPresetName('')
+        setSelectedPresetId('')
         if (fileInputRef.current) {
             fileInputRef.current.value = ''
         }
@@ -141,6 +170,80 @@ const ImportTransactions = () => {
             toast.error(getApiErrorMessage(error, 'Failed to re-parse import file'))
         } finally {
             setLoading(false)
+        }
+    }
+
+    const handleApplyPreset = async (preset: ImportPreset) => {
+        setSelectedPresetId(preset._id)
+        const delimiter = preset.delimiter ?? 'auto'
+        try {
+            if (delimiter !== delimiterChoice) {
+                // `reparseWithDelimiter` resets `mapping` from the parser's suggestion, so re-apply
+                // the preset's stored mapping only after the re-parse finishes.
+                await reparseWithDelimiter(delimiter)
+            } else {
+                setDelimiterChoice(delimiter)
+            }
+            setMapping({ ...preset.mapping })
+            setPresetName(preset.name)
+            toast.success(`Applied preset "${preset.name}"`)
+        } catch {
+            // `reparseWithDelimiter` already surfaces its own error toast.
+        }
+    }
+
+    const handleSavePreset = async () => {
+        if (!presetName.trim() || !effectivePresetAccountId) {
+            toast.error('Enter a preset name and choose an account')
+            return
+        }
+        setSavingPreset(true)
+        try {
+            const saved = await savePreset({
+                accountId: effectivePresetAccountId,
+                name: presetName,
+                format: parseResult?.format ?? null,
+                delimiter: delimiterChoice === 'auto' ? undefined : delimiterChoice,
+                mapping,
+            })
+            setSelectedPresetId(saved._id)
+            toast.success(`Preset "${saved.name}" saved`)
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, 'Failed to save preset'))
+        } finally {
+            setSavingPreset(false)
+        }
+    }
+
+    const handleRenamePreset = async () => {
+        if (!selectedPreset || selectedPreset.isBuiltin || !presetName.trim()) {
+            return
+        }
+        setSavingPreset(true)
+        try {
+            await renamePreset(selectedPreset._id, presetName)
+            toast.success('Preset renamed')
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, 'Failed to rename preset'))
+        } finally {
+            setSavingPreset(false)
+        }
+    }
+
+    const handleDeletePreset = async () => {
+        if (!selectedPreset || selectedPreset.isBuiltin) {
+            return
+        }
+        setSavingPreset(true)
+        try {
+            await deletePreset(selectedPreset._id)
+            setSelectedPresetId('')
+            setPresetName('')
+            toast.success('Preset deleted')
+        } catch (error) {
+            toast.error(getApiErrorMessage(error, 'Failed to delete preset'))
+        } finally {
+            setSavingPreset(false)
         }
     }
 
@@ -395,6 +498,114 @@ const ImportTransactions = () => {
                         </p>
                     </div>
 
+                    <div className="rounded-lg border border-border bg-surface-muted/30 p-4 space-y-3">
+                        <div>
+                            <h3 className="text-sm font-medium text-text-primary">Column mapping presets</h3>
+                            <p className="mt-1 text-xs text-text-muted">
+                                Built-in bank layouts are always available; save your own per account to reuse them next time.
+                            </p>
+                        </div>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label className="text-[13px] text-fg-secondary">Preset account</label>
+                                <div className="input-box mb-0 mt-1">
+                                    <select
+                                        aria-label="Preset account"
+                                        value={effectivePresetAccountId}
+                                        disabled={savingPreset}
+                                        onChange={(event) => {
+                                            setPresetAccountId(event.target.value)
+                                            setSelectedPresetId('')
+                                        }}
+                                        className="w-full bg-transparent outline-none"
+                                    >
+                                        {presetAccountOptions.length === 0 && (
+                                            <option value="">No accounts yet</option>
+                                        )}
+                                        {presetAccountOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label className="text-[13px] text-fg-secondary">Mapping preset</label>
+                                <div className="input-box mb-0 mt-1">
+                                    <select
+                                        aria-label="Mapping preset"
+                                        value={selectedPresetId}
+                                        disabled={savingPreset}
+                                        onChange={(event) => {
+                                            const preset = presets?.find((item) => item._id === event.target.value)
+                                            if (preset) {
+                                                void handleApplyPreset(preset)
+                                            } else {
+                                                setSelectedPresetId('')
+                                            }
+                                        }}
+                                        className="w-full bg-transparent outline-none"
+                                    >
+                                        <option value="">Choose a preset…</option>
+                                        {(presets ?? []).map((preset) => (
+                                            <option key={preset._id} value={preset._id}>
+                                                {preset.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-end gap-2">
+                            <div className="min-w-[12rem] flex-1">
+                                <label className="text-[13px] text-fg-secondary">Preset name</label>
+                                <div className="input-box mb-0 mt-1">
+                                    <input
+                                        aria-label="Preset name"
+                                        type="text"
+                                        value={presetName}
+                                        disabled={savingPreset}
+                                        onChange={(event) => setPresetName(event.target.value)}
+                                        placeholder="e.g. Euro bank"
+                                        className="w-full bg-transparent outline-none placeholder:text-fg-muted"
+                                    />
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                aria-label="Save preset"
+                                disabled={savingPreset || !presetName.trim() || !effectivePresetAccountId}
+                                onClick={() => void handleSavePreset()}
+                                className="px-3 py-2 text-sm rounded-lg btn-accent disabled:opacity-50"
+                            >
+                                Save preset
+                            </button>
+                            {selectedPreset && !selectedPreset.isBuiltin && (
+                                <>
+                                    <button
+                                        type="button"
+                                        aria-label="Rename preset"
+                                        disabled={savingPreset || !presetName.trim()}
+                                        onClick={() => void handleRenamePreset()}
+                                        className="px-3 py-2 text-sm rounded-lg border border-border text-text-muted hover:text-text-primary disabled:opacity-50"
+                                    >
+                                        Rename
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Delete preset"
+                                        disabled={savingPreset}
+                                        onClick={() => void handleDeletePreset()}
+                                        className="px-3 py-2 text-sm rounded-lg border border-border text-expense hover:text-expense disabled:opacity-50"
+                                    >
+                                        Delete
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    </div>
+
                     <div className="sm:max-w-xs">
                         <label className="text-[13px] text-fg-secondary">Column separator</label>
                         <div className="input-box mb-0 mt-1">
@@ -431,6 +642,7 @@ const ImportTransactions = () => {
                                 </label>
                                 <div className="input-box mb-0 mt-1">
                                     <select
+                                        aria-label={`${field.label} column`}
                                         value={mapping[field.key] ?? ''}
                                         onChange={(event) =>
                                             updateMapping(field.key, event.target.value)

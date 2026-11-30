@@ -24,6 +24,8 @@ const DEMO_DATA_TABLES = [
   '_conflicts',
   '_blobs',
   '_receipt_uploads',
+  'envelopeAssignments',
+  'importPresets',
 ] as const
 
 const createMigratedDb = async (): Promise<LocalDb> => {

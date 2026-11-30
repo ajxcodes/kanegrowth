@@ -21,6 +21,9 @@ export interface BootstrapSyncSnapshot {
     transactionTemplates: SyncableRecord[]
     /** Migration 0007 envelope assignments; absent on older backends. */
     envelopeAssignments?: SyncableRecord[]
+    /** Migration 0010 personal import presets; absent on older backends. Optional so typed snapshot
+     * literals in older platform tests remain valid. */
+    importPresets?: SyncableRecord[]
 }
 
 export const fetchBootstrapSnapshot = async (

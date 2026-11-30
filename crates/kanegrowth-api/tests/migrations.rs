@@ -13,7 +13,7 @@ fn migrations_initialize_cleanly() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 9);
+    assert_eq!(v, 10);
     let user_columns: Vec<String> = {
         let mut stmt = conn.prepare("PRAGMA table_info(users)").unwrap();
         let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
@@ -86,7 +86,7 @@ fn migrations_persist_across_reopen() {
     let v: i64 = conn
         .query_row("PRAGMA user_version;", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 9);
+    assert_eq!(v, 10);
     let count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM users WHERE email='p@example.com'",

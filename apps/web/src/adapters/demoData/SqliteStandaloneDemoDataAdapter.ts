@@ -35,6 +35,7 @@ const DEMO_DATA_TABLES = [
   '_blobs',
   '_receipt_uploads',
   'envelopeAssignments',
+  'importPresets',
 ] as const
 
 /**

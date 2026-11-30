@@ -17,9 +17,17 @@ import type { ApiResponse } from '@lib/types/api'
 import type { CategorizationMatchType, CategorizationRule, CategorizationRuleBulkApplyResult, CategorizationRuleTestResult } from '@features/categories/types'
 import type { LocalCategorizationRule } from '@domain/types'
 import type { LocalDb } from '@platform/db/LocalDb'
-import type { TransactionMatchInput } from '@shared/categorization'
+import { validateCategorizationRegex, type TransactionMatchInput } from '@shared/categorization'
 
 const rulesRepo = new Repository<LocalCategorizationRule>('categorizationRules')
+
+/** Defensive save-time guard so programmatic callers cannot persist an invalid/unsafe regex pattern. */
+const assertValidRegex = (input: CategorizationRuleInput): void => {
+    if (input.matchType === 'description_regex') {
+        const error = validateCategorizationRegex(input.matchValue ?? '')
+        if (error) throw new Error(error)
+    }
+}
 
 /** Form-shaped input for both create and update. `amountMin`/`amountMax` are major units (what the
  * form's number inputs hold); conversion to the local store's minor-unit convention happens here. */
@@ -80,7 +88,11 @@ const buildRestPayload = (input: CategorizationRuleInput): Record<string, unknow
         priority: input.priority,
         isActive: input.isActive,
     }
-    if (input.matchType === 'description_contains' || input.matchType === 'description_equals') {
+    if (
+        input.matchType === 'description_contains' ||
+        input.matchType === 'description_equals' ||
+        input.matchType === 'description_regex'
+    ) {
         payload.matchValue = input.matchValue
     }
     if (input.matchType === 'amount_range') {
@@ -103,7 +115,9 @@ const buildLocalDoc = (
     name: input.name,
     matchType: input.matchType,
     matchValue:
-        input.matchType === 'description_contains' || input.matchType === 'description_equals'
+        input.matchType === 'description_contains' ||
+        input.matchType === 'description_equals' ||
+        input.matchType === 'description_regex'
             ? input.matchValue
             : undefined,
     amountMin:
@@ -163,10 +177,12 @@ export const useCategorizationRulesData = (): UseCategorizationRulesDataResult =
             error: serverQuery.error,
             refetch: serverQuery.refetch,
             createRule: async (input) => {
+                assertValidRegex(input)
                 await axiosInstance.post(API_PATHS.CATEGORIZATION_RULES.CREATE, buildRestPayload(input))
                 await serverQuery.refetch()
             },
             updateRule: async (rule, input) => {
+                assertValidRegex(input)
                 await axiosInstance.put(API_PATHS.CATEGORIZATION_RULES.UPDATE(rule._id), buildRestPayload(input))
                 await serverQuery.refetch()
             },
@@ -202,6 +218,7 @@ export const useCategorizationRulesData = (): UseCategorizationRulesDataResult =
         error: localQuery.error,
         refetch: localQuery.refetch,
         createRule: async (input) => {
+            assertValidRegex(input)
             if (!user) throw new Error('Not authenticated')
             const db = await getLocalDb()
             const doc = buildLocalDoc(input, {
@@ -215,6 +232,7 @@ export const useCategorizationRulesData = (): UseCategorizationRulesDataResult =
             tableInvalidationBus.publish('categorizationRules')
         },
         updateRule: async (rule, input) => {
+            assertValidRegex(input)
             const db = await getLocalDb()
             await db.transaction(async (tx) => {
                 const existing = await rulesRepo.findById(tx, rule._id)

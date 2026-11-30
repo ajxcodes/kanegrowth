@@ -172,6 +172,61 @@ const CHASE_HEADERS = new Set([
     'memo',
 ])
 
+/** A read-only, never-persisted column-mapping layout that ships with the app. */
+export interface BuiltinImportPreset {
+    id: string
+    name: string
+    format: ImportFormat
+    delimiter: ImportDelimiter
+    mapping: ColumnMapping
+}
+
+/**
+ * Real-world bank export layouts offered in the mapping step. Pure data — the delivered parser,
+ * format sniffing and `suggestColumnMapping` are untouched. Built-in ids are prefixed `builtin:`
+ * and can never be renamed or deleted (only user-saved presets go through the sync pipeline).
+ */
+export const BUILTIN_IMPORT_PRESETS: ReadonlyArray<BuiltinImportPreset> = [
+    {
+        id: 'builtin:chase',
+        name: 'Chase CSV',
+        format: 'chase',
+        delimiter: ',',
+        mapping: {
+            date: 'Transaction Date',
+            description: 'Description',
+            amount: 'Amount',
+            type: 'Type',
+            dateFormat: 'MDY',
+        },
+    },
+    {
+        id: 'builtin:bofa',
+        name: 'Bank of America CSV',
+        format: 'generic',
+        delimiter: ',',
+        mapping: {
+            date: 'Date',
+            description: 'Description',
+            amount: 'Amount',
+            dateFormat: 'MDY',
+        },
+    },
+    {
+        id: 'builtin:capitalOne',
+        name: 'Capital One CSV',
+        format: 'generic',
+        delimiter: ',',
+        mapping: {
+            date: 'Transaction Date',
+            description: 'Description',
+            debit: 'Debit',
+            credit: 'Credit',
+            dateFormat: 'MDY',
+        },
+    },
+]
+
 /**
  * Mirrors `backend/utils/transactionUtils.ts`'s `CSV_HEADERS` (the KaneGrowth
  * export column order). Duplicated as a literal here rather than imported,

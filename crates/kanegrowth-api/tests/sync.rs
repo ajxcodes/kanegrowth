@@ -29,7 +29,7 @@ fn bootstrap_returns_checkpoint() {
     let v: serde_json::Value = resp.json().unwrap();
     let ckpt = v["data"]["checkpoint"].as_str().unwrap();
     assert!(!ckpt.is_empty());
-    // all 10 entities arrays
+    // all 12 entity arrays
     for field in [
         "accounts",
         "transactions",
@@ -41,6 +41,8 @@ fn bootstrap_returns_checkpoint() {
         "categorizationRules",
         "savingsGoalContributions",
         "transactionTemplates",
+        "envelopeAssignments",
+        "importPresets",
     ] {
         assert!(v["data"][field].is_array(), "missing {}", field);
     }
@@ -288,6 +290,143 @@ fn pull_cursor_pagination_and_tombstones() {
     let p2: serde_json::Value = pull2.json().unwrap();
     assert_eq!(p2["data"]["changes"].as_array().unwrap().len(), 0);
     assert_eq!(p2["data"]["hasMore"], false);
+    let _ = srv.kill();
+    let _ = srv.wait();
+}
+
+#[test]
+fn import_preset_ops_round_trip_across_two_clients_in_a_workspace() {
+    let db = temp_db("sync_import_presets");
+    let mut srv = start_server(&db, 18116);
+    wait_health(18116);
+    let token = register_token(18116, "presets-a@example.com");
+    let client = reqwest::blocking::Client::new();
+
+    // create
+    let create = json!({
+        "opId": "preset-create",
+        "entity": "importPreset",
+        "operation": "create",
+        "baseUpdatedAt": null,
+        "payload": {
+            "_id": "preset-roundtrip",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+            "userId": "",
+            "accountId": "acc-1",
+            "name": "Chase RL",
+            "format": "chase",
+            "delimiter": ",",
+            "mapping": {"date": "Transaction Date", "description": "Description", "amount": "Amount", "dateFormat": "MDY"}
+        }
+    });
+    let pushed = client
+        .post("http://127.0.0.1:18116/api/v1/sync/push")
+        .bearer_auth(&token)
+        .json(&json!({"ops":[create]}))
+        .send()
+        .unwrap();
+    let pushedv: serde_json::Value = pushed.json().unwrap();
+    assert_eq!(
+        pushedv["data"]["results"][0]["status"].as_str(),
+        Some("applied")
+    );
+
+    // visible in bootstrap (another client of the same user)
+    let boot = client
+        .get("http://127.0.0.1:18116/api/v1/sync/bootstrap")
+        .bearer_auth(&token)
+        .send()
+        .unwrap();
+    let bootv: serde_json::Value = boot.json().unwrap();
+    let presets = bootv["data"]["importPresets"].as_array().unwrap();
+    let created = presets
+        .iter()
+        .find(|p| p["_id"].as_str() == Some("preset-roundtrip"))
+        .expect("preset visible in bootstrap");
+    assert_eq!(created["name"].as_str(), Some("Chase RL"));
+
+    // not visible to a second registered user (personal scoping)
+    let other_token = register_token(18116, "presets-b@example.com");
+    let other_boot = client
+        .get("http://127.0.0.1:18116/api/v1/sync/bootstrap")
+        .bearer_auth(&other_token)
+        .send()
+        .unwrap();
+    let other_v: serde_json::Value = other_boot.json().unwrap();
+    assert!(!other_v["data"]["importPresets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["_id"].as_str() == Some("preset-roundtrip")));
+
+    // rename
+    let update = json!({
+        "opId": "preset-rename",
+        "entity": "importPreset",
+        "operation": "update",
+        "baseUpdatedAt": "2026-01-01T00:00:00.000Z",
+        "payload": {
+            "_id": "preset-roundtrip",
+            "updatedAt": "2026-01-02T00:00:00.000Z",
+            "userId": "",
+            "accountId": "acc-1",
+            "name": "Chase Renamed",
+            "format": "chase",
+            "delimiter": ",",
+            "mapping": {"date": "Transaction Date", "description": "Description", "amount": "Amount"}
+        }
+    });
+    let renamed = client
+        .post("http://127.0.0.1:18116/api/v1/sync/push")
+        .bearer_auth(&token)
+        .json(&json!({"ops":[update]}))
+        .send()
+        .unwrap();
+    let renamedv: serde_json::Value = renamed.json().unwrap();
+    assert_eq!(
+        renamedv["data"]["results"][0]["status"].as_str(),
+        Some("applied")
+    );
+    let boot2 = client
+        .get("http://127.0.0.1:18116/api/v1/sync/bootstrap")
+        .bearer_auth(&token)
+        .send()
+        .unwrap();
+    let boot2v: serde_json::Value = boot2.json().unwrap();
+    let renamed_preset = boot2v["data"]["importPresets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["_id"].as_str() == Some("preset-roundtrip"))
+        .expect("renamed preset still in bootstrap");
+    assert_eq!(renamed_preset["name"].as_str(), Some("Chase Renamed"));
+
+    // delete -> tombstone on a fresh pull
+    let delete = json!({
+        "opId": "preset-delete",
+        "entity": "importPreset",
+        "operation": "delete",
+        "baseUpdatedAt": null,
+        "payload": {"_id": "preset-roundtrip"}
+    });
+    let _ = client
+        .post("http://127.0.0.1:18116/api/v1/sync/push")
+        .bearer_auth(&token)
+        .json(&json!({"ops":[delete]}))
+        .send()
+        .unwrap();
+    let pulled = client
+        .get("http://127.0.0.1:18116/api/v1/sync/pull")
+        .bearer_auth(&token)
+        .send()
+        .unwrap();
+    let pulledv: serde_json::Value = pulled.json().unwrap();
+    let tombstones = pulledv["data"]["tombstones"].as_array().unwrap();
+    assert!(tombstones.iter().any(|t| {
+        t["entity"].as_str() == Some("importPreset")
+            && t["_id"].as_str() == Some("preset-roundtrip")
+    }));
+
     let _ = srv.kill();
     let _ = srv.wait();
 }

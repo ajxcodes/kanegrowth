@@ -17,6 +17,7 @@ export const ENTITY_TO_TABLE = {
     savingsGoalContribution: 'savingsGoalContributions',
     transactionTemplate: 'transactionTemplates',
     envelopeAssignment: 'envelopeAssignments',
+    importPreset: 'importPresets',
 } as const satisfies Record<string, SyncableTableName>
 
 export type SyncEntityName = keyof typeof ENTITY_TO_TABLE

@@ -273,6 +273,8 @@ pub struct BootstrapSnapshot {
     pub transaction_templates: Vec<Value>,
     #[serde(rename = "envelopeAssignments", default)]
     pub envelope_assignments: Vec<Value>,
+    #[serde(rename = "importPresets", default)]
+    pub import_presets: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

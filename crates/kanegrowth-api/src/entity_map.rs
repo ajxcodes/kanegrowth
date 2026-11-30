@@ -10,6 +10,7 @@ pub const ENTITY_TABLES: &[(&str, &str)] = &[
     ("savingsGoalContribution", "savingsGoalContributions"),
     ("transactionTemplate", "transactionTemplates"),
     ("envelopeAssignment", "envelopeAssignments"),
+    ("importPreset", "importPresets"),
 ];
 
 pub fn table_for_entity(entity: &str) -> Option<&'static str> {
@@ -34,6 +35,7 @@ pub fn is_personal_entity(entity: &str) -> bool {
             | "categorizationRule"
             | "savingsGoalContribution"
             | "transactionTemplate"
+            | "importPreset"
     )
 }
 
@@ -51,6 +53,7 @@ pub fn all_entities() -> &'static [&'static str] {
         "savingsGoalContribution",
         "transactionTemplate",
         "envelopeAssignment",
+        "importPreset",
     ]
 }
 
@@ -67,6 +70,7 @@ pub fn all_tables() -> &'static [&'static str] {
         "savingsGoalContributions",
         "transactionTemplates",
         "envelopeAssignments",
+        "importPresets",
     ]
 }
 
@@ -140,6 +144,7 @@ pub fn promoted_columns(table: &str) -> &'static [&'static str] {
             "month",
             "amountMinor",
         ],
+        "importPresets" => &["userId", "accountId", "name"],
         _ => &[],
     }
 }
@@ -151,7 +156,7 @@ mod tests {
     fn entity_table_roundtrip() {
         assert_eq!(table_for_entity("account"), Some("accounts"));
         assert_eq!(entity_for_table("accounts"), Some("account"));
-        assert_eq!(all_tables().len(), 11);
+        assert_eq!(all_tables().len(), 12);
         assert!(promoted_columns("accounts").contains(&"currentBalance"));
     }
     #[test]
