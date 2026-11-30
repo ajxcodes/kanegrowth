@@ -20,6 +20,8 @@ import Disclaimer from '@ui/Disclaimer'
 import { DISCLAIMERS } from '@lib/disclaimers'
 import FormField from '@ui/forms/FormField'
 import SavingsGoalProgressBar from './components/SavingsGoalProgressBar'
+import SinkingFundSummary from '@features/sinking-funds/components/SinkingFundSummary'
+import { useSinkingFunds } from '@features/sinking-funds/hooks/useSinkingFunds'
 import CurrencySelect from '@ui/inputs/CurrencySelect'
 import OfflineNotice from '@ui/OfflineNotice'
 import { usePageSize } from '@/app/hooks/usePaginatedList'
@@ -167,6 +169,9 @@ const SavingsGoals = () => {
     // build keeps its original behavior (those buttons were never disabled by network status).
     const localFirst = isLocalFirstEnabled()
     const actionsBlocked = localFirst && !online
+
+    // Read-only, local-first derivation of the bills linked to each goal (issue #24).
+    const { plans: sinkingFundPlans } = useSinkingFunds()
 
     const displayedGoals = useMemo(() => {
         if (!goals) return []
@@ -777,6 +782,19 @@ const SavingsGoals = () => {
                                                 currency={goal.currency}
                                             />
                                             {renderProgressMeta(goal)}
+                                            {sinkingFundPlans
+                                                .filter(
+                                                    (plan) =>
+                                                        plan.targetType === 'goal' &&
+                                                        plan.targetId === goal._id
+                                                )
+                                                .map((plan) => (
+                                                    <SinkingFundSummary
+                                                        key={plan.ruleId}
+                                                        plan={plan}
+                                                        variant="goal"
+                                                    />
+                                                ))}
                                         </>
                                     ) : (
                                         <p className="text-xs text-fg-muted">Progress unavailable</p>

@@ -3,6 +3,21 @@
 //! Rows are written first (so the bell always sees the event), then delivery runs in a detached
 //! task. Producers are best-effort: every call site logs and continues, so a notifications bug can
 //! never fail a sync push or a list request.
+//!
+//! ## Reminder timing (issue #24 decision — no background scheduler in the MVP)
+//!
+//! Due bills are evaluated on demand, not by a worker: `GET /notifications` runs
+//! [`run_due_checks`] on every list request, and an applied `POST /sync/push` runs it once per
+//! successful push. There is deliberately no `tokio` interval, cron loop or spawned scheduler: for
+//! the MVP a reminder only needs to fire while a client is polling, and both entry points already
+//! cover that. A scheduled sweep (firing while no client is active) is deferred.
+//!
+//! The lead time is per user: `billReminderDaysBefore` (default
+//! [`DEFAULT_BILL_REMINDER_DAYS_BEFORE`], clamped to 0–30 by the preferences endpoint). The durable
+//! "last notified" marker is not a separate column — it is the unique index
+//! `idx_notifications_user_dedupe` on `(user_id, dedupe_key)` together with the bill dedupe key
+//! `bill_due:<ruleId>:<rawNextDueDate>`. A repeat evaluation (or a process restart on the same
+//! SQLite file) collides on that key, inserts nothing and does not publish to ntfy again.
 
 use crate::db::Db;
 use crate::ntfy::NtfyClient;

@@ -430,3 +430,91 @@ fn import_preset_ops_round_trip_across_two_clients_in_a_workspace() {
     let _ = srv.kill();
     let _ = srv.wait();
 }
+
+/// Issue #24 TR-15: the optional sinking-fund link fields ride inside the rule document, so a normal
+/// pull returns them byte-for-byte for a second client — no migration or promoted column involved.
+#[test]
+fn recurring_rule_sinking_fund_link_round_trips_through_pull() {
+    let db = temp_db("sync_sinking_fund_link");
+    let mut srv = start_server(&db, 18162);
+    wait_health(18162);
+    let token = register_token(18162, "sinking-link@example.com");
+    let client = reqwest::blocking::Client::new();
+
+    // Bootstrap first so the pull below sees the pushed rule as a change from a real cursor.
+    let boot = client
+        .get("http://127.0.0.1:18162/api/v1/sync/bootstrap")
+        .bearer_auth(&token)
+        .send()
+        .unwrap();
+    let bootv: serde_json::Value = boot.json().unwrap();
+    let checkpoint = bootv["data"]["checkpoint"].as_str().unwrap().to_string();
+
+    let create = json!({
+        "opId": "rule-link-create",
+        "entity": "recurringRule",
+        "operation": "create",
+        "baseUpdatedAt": null,
+        "payload": {
+            "_id": "rule-insurance",
+            "updatedAt": "2026-11-01T00:00:00.000Z",
+            "userId": "",
+            "workspaceId": null,
+            "title": "Home insurance",
+            "type": "expense",
+            "amount": 120000,
+            "currency": "USD",
+            "accountId": "acc-checking",
+            "categoryId": "cat-insurance",
+            "interval": "yearly",
+            "nextDueDate": "2027-03-01",
+            "isActive": true,
+            "isArchived": false,
+            "isCancelled": false,
+            "sinkingFundTargetType": "goal",
+            "sinkingFundTargetId": "goal-insurance"
+        }
+    });
+    let pushed = client
+        .post("http://127.0.0.1:18162/api/v1/sync/push")
+        .bearer_auth(&token)
+        .json(&json!({ "ops": [create] }))
+        .send()
+        .unwrap();
+    let pushedv: serde_json::Value = pushed.json().unwrap();
+    assert_eq!(
+        pushedv["data"]["results"][0]["status"].as_str(),
+        Some("applied"),
+        "{pushedv}"
+    );
+
+    let pulled = client
+        .get(format!(
+            "http://127.0.0.1:18162/api/v1/sync/pull?checkpoint={checkpoint}"
+        ))
+        .bearer_auth(&token)
+        .send()
+        .unwrap();
+    let pulledv: serde_json::Value = pulled.json().unwrap();
+    let record = pulledv["data"]["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| {
+            change["entity"].as_str() == Some("recurringRule")
+                && change["doc"]["_id"].as_str() == Some("rule-insurance")
+        })
+        .expect("pushed recurring rule visible in pull");
+
+    assert_eq!(
+        record["doc"]["sinkingFundTargetType"].as_str(),
+        Some("goal")
+    );
+    assert_eq!(
+        record["doc"]["sinkingFundTargetId"].as_str(),
+        Some("goal-insurance")
+    );
+
+    let _ = srv.kill();
+    let _ = srv.wait();
+}

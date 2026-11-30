@@ -8,7 +8,7 @@ import { storeOfflineGrant } from '@lib/offlineGrant'
 import { createTestOfflineGrant } from '@/test/offlineGrantFixture'
 import { getLocalDb, resetLocalDbForTests } from '@platform/db/localDbInstance'
 import { Repository } from '@platform/db/repositories/Repository'
-import type { LocalAccount, LocalCategory, LocalRecurringRule } from '@domain/types'
+import type { LocalAccount, LocalCategory, LocalRecurringRule, LocalSavingsGoal } from '@domain/types'
 import type { User } from '@lib/types/api'
 
 // Proves Recurring.tsx's rule CRUD (create/update/archive/toggle-active) reads and
@@ -45,6 +45,7 @@ const mockUser: User = {
 const accountsRepo = new Repository<LocalAccount>('accounts')
 const categoriesRepo = new Repository<LocalCategory>('categories')
 const recurringRepo = new Repository<LocalRecurringRule>('recurringRules')
+const goalsRepo = new Repository<LocalSavingsGoal>('savingsGoals')
 
 const submitClosestForm = (element: HTMLElement): void => {
     const form = element.closest('form') ?? element.ownerDocument.querySelector('form')
@@ -94,6 +95,53 @@ const seedFixtures = async () => {
             isActive: true,
             isArchived: false,
             isCancelled: false,
+        },
+    ])
+    return db
+}
+
+/**
+ * Issue #24 fixtures: an annual `$1,200.00` bill linked to an insurance goal that already holds
+ * `$300.00`, so the derived set-aside is `$100.00/mo` and the gap is `$900.00`.
+ */
+const seedSinkingFundFixtures = async () => {
+    const db = await seedFixtures()
+    await goalsRepo.upsertFromServer(db, [
+        {
+            _id: 'goal-insurance',
+            updatedAt: new Date().toISOString(),
+            userId: 'user1',
+            workspaceId: null,
+            name: 'Insurance fund',
+            targetAmount: 120000,
+            currentAmount: 30000,
+            currency: 'USD',
+            targetDate: null,
+            status: 'active',
+            accountId: null,
+            autoContribution: { enabled: false, amount: 0, interval: 'monthly' },
+        } as LocalSavingsGoal,
+    ])
+    await recurringRepo.upsertFromServer(db, [
+        {
+            _id: 'rule-insurance',
+            updatedAt: new Date().toISOString(),
+            userId: 'user1',
+            workspaceId: null,
+            title: 'Home insurance',
+            type: 'expense',
+            amount: 120000,
+            currency: 'USD',
+            accountId: 'acc-1',
+            categoryId: 'cat-1',
+            interval: 'yearly',
+            nextDueDate: '2027-03-01',
+            tags: [],
+            isActive: true,
+            isArchived: false,
+            isCancelled: false,
+            sinkingFundTargetType: 'goal',
+            sinkingFundTargetId: 'goal-insurance',
         },
     ])
     return db
@@ -197,6 +245,59 @@ describe('Recurring (local-first rule CRUD)', () => {
         await waitFor(() => expect(screen.getByText('Netflix')).toBeInTheDocument())
 
         expect(screen.getByRole('button', { name: 'Generate drafts for rule' })).toBeDisabled()
+    })
+
+    // Issue #24 (TR-11): the rule card shows the derived monthly set-aside and the funded-vs-due gap.
+    it('shows the derived monthly set-aside and funded-vs-due gap for a linked annual bill', async () => {
+        await seedSinkingFundFixtures()
+
+        renderWithProviders(<Recurring />, { route: '/recurring' })
+
+        await waitFor(() => expect(screen.getByText('Home insurance')).toBeInTheDocument())
+        await waitFor(() =>
+            expect(screen.getByTestId('sinking-fund-rule-rule-insurance')).toBeInTheDocument()
+        )
+
+        expect(screen.getByTestId('sinking-fund-rule-rule-insurance')).toHaveTextContent('$100.00/mo');
+        expect(screen.getByTestId('sinking-fund-rule-rule-insurance')).toHaveTextContent('$900.00 gap');
+    })
+
+    // Issue #24 (TR-16): the "Sinking fund target" select persists both link fields on the rule doc.
+    it('persists the selected sinking-fund link on the rule document', async () => {
+        const db = await seedSinkingFundFixtures()
+        const user = userEvent.setup()
+
+        renderWithProviders(<Recurring />, { route: '/recurring' })
+        await waitFor(() => expect(screen.getByText('Home insurance')).toBeInTheDocument())
+        // The link options come from the local sinking-fund read; wait for it before selecting.
+        await waitFor(() =>
+            expect(screen.getByTestId('sinking-fund-rule-rule-insurance')).toBeInTheDocument()
+        )
+
+        await user.click(screen.getByRole('button', { name: 'Create rule' }))
+        const dialog = await screen.findByRole('dialog')
+
+        await user.type(
+            within(dialog).getByPlaceholderText('Rent, Netflix, Salary, etc.'),
+            'Holiday insurance'
+        )
+        await user.type(within(dialog).getByPlaceholderText('100.00'), '1200')
+
+        const comboboxes = within(dialog).getAllByRole('combobox')
+        // Order in `renderFormFields`: Type, Currency, Account, Category, Interval, Sinking fund target.
+        await user.selectOptions(comboboxes[2], 'acc-1')
+        await pickCategory(user, 'Bills', dialog)
+        await user.selectOptions(comboboxes[5], 'goal:goal-insurance')
+
+        submitClosestForm(within(dialog).getByRole('button', { name: 'Create rule' }))
+
+        await waitFor(() => expect(screen.getByText('Holiday insurance')).toBeInTheDocument())
+
+        const rules = await recurringRepo.list(db)
+        const created = rules.find((rule) => rule.title === 'Holiday insurance')
+        expect(created).toBeDefined()
+        expect(created?.sinkingFundTargetType).toBe('goal');
+        expect(created?.sinkingFundTargetId).toBe('goal-insurance');
     })
 
     it('generates drafts for a single rule via the per-rule action when online', async () => {

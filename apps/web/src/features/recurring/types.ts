@@ -28,6 +28,9 @@ export interface RecurringRule {
     isActive: boolean
     isArchived: boolean
     isCancelled: boolean
+    /** Optional sinking-fund link (issue #24): the goal or envelope this bill funds. */
+    sinkingFundTargetType?: 'goal' | 'envelope' | null
+    sinkingFundTargetId?: string | null
     createdAt?: string
     updatedAt?: string
 }
@@ -46,4 +49,8 @@ export interface RecurringRuleFormData {
     paymentMethod: string
     tags: string[]
     isActive: boolean
+    /** `''` means "not linked"; otherwise the target kind chosen in the "Sinking fund target" select. */
+    sinkingFundTargetType: '' | 'goal' | 'envelope'
+    /** Target record id; `''` when unlinked. */
+    sinkingFundTargetId: string
 }

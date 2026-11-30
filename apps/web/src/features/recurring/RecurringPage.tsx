@@ -24,6 +24,8 @@ import TagPicker from '@features/tags/components/TagPicker'
 import AccountPicker from '@features/accounts/components/AccountPicker'
 import CurrencySelect from '@ui/inputs/CurrencySelect'
 import RecurringCalendar from './components/RecurringCalendar'
+import SinkingFundSummary from '@features/sinking-funds/components/SinkingFundSummary'
+import { useSinkingFunds } from '@features/sinking-funds/hooks/useSinkingFunds'
 import OfflineNotice from '@ui/OfflineNotice'
 import { usePageSize } from '@/app/hooks/usePaginatedList'
 import { useUser } from '@/app/providers/useUser'
@@ -99,6 +101,8 @@ const emptyForm = (preferredCurrency = DEFAULT_CURRENCY): RecurringRuleFormData 
     paymentMethod: '',
     tags: [],
     isActive: true,
+    sinkingFundTargetType: '',
+    sinkingFundTargetId: '',
 })
 
 const ruleToForm = (rule: RecurringRule): RecurringRuleFormData => ({
@@ -115,7 +119,15 @@ const ruleToForm = (rule: RecurringRule): RecurringRuleFormData => ({
     paymentMethod: rule.paymentMethod ?? '',
     tags: rule.tags ?? [],
     isActive: rule.isActive,
+    sinkingFundTargetType: rule.sinkingFundTargetType ?? '',
+    sinkingFundTargetId: rule.sinkingFundTargetId ?? '',
 })
+
+/** Combines the two link fields into the single `<select>` value (`goal:<id>` / `envelope:<id>`). */
+const sinkingFundSelectValue = (form: RecurringRuleFormData): string =>
+    form.sinkingFundTargetType && form.sinkingFundTargetId
+        ? `${form.sinkingFundTargetType}:${form.sinkingFundTargetId}`
+        : ''
 
 const resolveCategoryLabel = (
     categoryId: string,
@@ -152,6 +164,25 @@ const Recurring = () => {
 
     const { rules, loading, error, refetch, createRule, updateRule, archiveRule, toggleRuleActive } =
         useRecurringData()
+    const { plans: sinkingFundPlans, options: sinkingFundTargets } = useSinkingFunds()
+    const sinkingFundPlanByRuleId = useMemo(
+        () => new Map(sinkingFundPlans.map((plan) => [plan.ruleId, plan])),
+        [sinkingFundPlans]
+    )
+    const sinkingFundTargetOptions = useMemo(
+        () => [
+            { value: '', label: 'None' },
+            ...sinkingFundTargets.goals.map((goal) => ({
+                value: `goal:${goal.id}`,
+                label: `Goal · ${goal.name}`,
+            })),
+            ...sinkingFundTargets.envelopes.map((envelope) => ({
+                value: `envelope:${envelope.id}`,
+                label: `Envelope · ${envelope.name}`,
+            })),
+        ],
+        [sinkingFundTargets]
+    )
     const { categories } = useCategoriesData()
     const { accounts } = useAccountsData()
     const { tags, refetch: refetchTags } = useTagsData()
@@ -278,7 +309,28 @@ const Recurring = () => {
             paymentMethod: formData.paymentMethod.trim() || undefined,
             tags: formData.tags,
             isActive: formData.isActive,
+            sinkingFundTargetType:
+                formData.sinkingFundTargetType === 'goal' ||
+                formData.sinkingFundTargetType === 'envelope'
+                    ? formData.sinkingFundTargetType
+                    : null,
+            sinkingFundTargetId: formData.sinkingFundTargetId.trim() || null,
         }
+    }
+
+    const handleSinkingFundTargetChange = (value: string) => {
+        if (!value) {
+            setForm((f) => ({ ...f, sinkingFundTargetType: '', sinkingFundTargetId: '' }))
+            return
+        }
+        const separator = value.indexOf(':')
+        const type = value.slice(0, separator)
+        const id = value.slice(separator + 1)
+        if ((type === 'goal' || type === 'envelope') && id) {
+            setForm((f) => ({ ...f, sinkingFundTargetType: type, sinkingFundTargetId: id }))
+            return
+        }
+        setForm((f) => ({ ...f, sinkingFundTargetType: '', sinkingFundTargetId: '' }))
     }
 
     const handleCreate = async (e: React.FormEvent) => {
@@ -445,6 +497,14 @@ const Recurring = () => {
                 onChange={(v) => setForm((f) => ({ ...f, interval: v as RecurringInterval }))}
                 options={INTERVAL_OPTIONS}
                 required
+                disabled={submitting}
+            />
+
+            <SelectField
+                label="Sinking fund target"
+                value={sinkingFundSelectValue(form)}
+                onChange={handleSinkingFundTargetChange}
+                options={sinkingFundTargetOptions}
                 disabled={submitting}
             />
 
@@ -634,6 +694,14 @@ const Recurring = () => {
                                         rule.categoryId,
                                         categories
                                     )
+                                    // Show the derivation when it adds information: a linked bill, or an
+                                    // infrequent bill whose monthly set-aside differs from the amount.
+                                    const sinkingFundPlan = sinkingFundPlanByRuleId.get(rule._id)
+                                    const showSinkingFund =
+                                        sinkingFundPlan !== undefined &&
+                                        (sinkingFundPlan.targetType !== null ||
+                                            sinkingFundPlan.monthlySetAsideMinor !==
+                                                sinkingFundPlan.amountMinor)
 
                                     return (
                                         <div key={rule._id} className="card space-y-3">
@@ -693,6 +761,12 @@ const Recurring = () => {
                                                             {formatCurrency(rule.amount, rule.currency)}
                                                         </span>
                                                     </div>
+                                                    {showSinkingFund && sinkingFundPlan && (
+                                                        <SinkingFundSummary
+                                                            plan={sinkingFundPlan}
+                                                            variant="rule"
+                                                        />
+                                                    )}
                                                 </div>
                                                 {!rule.isArchived && ruleListView === 'active' && (
                                                     <div className="flex items-center gap-1 shrink-0">

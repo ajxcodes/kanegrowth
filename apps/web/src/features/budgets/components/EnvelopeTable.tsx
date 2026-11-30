@@ -1,11 +1,15 @@
 import React, { useState } from 'react'
 import { formatCurrency } from '@lib/format'
 import { DEFAULT_CURRENCY } from '@lib/currencies'
+import SinkingFundSummary from '@features/sinking-funds/components/SinkingFundSummary'
 import type { EnvelopeMonthView, EnvelopeRow } from '@domain/envelope'
+import type { LocalSinkingFundDerivation } from '@domain/sinkingFunds'
 
 export interface EnvelopeTableProps {
   /** Rendered `EnvelopeMonthView`. */
   view: EnvelopeMonthView | null
+  /** Derived sinking-fund plans; the ones whose envelope target matches a row render under it. */
+  sinkingFundPlans?: LocalSinkingFundDerivation[]
   currency?: string
   /** `EnvelopeLedgerPort.assign`. */
   onAssign?: (envelopeId: string, amountMinor: number) => void | Promise<void>
@@ -35,6 +39,7 @@ const minorFromInput = (value: string): number => {
  */
 const EnvelopeTable: React.FC<EnvelopeTableProps> = ({
   view,
+  sinkingFundPlans,
   currency = DEFAULT_CURRENCY,
   onAssign,
   onMoveAllocation,
@@ -107,6 +112,11 @@ const EnvelopeTable: React.FC<EnvelopeTableProps> = ({
                       Overspent rollover
                     </span>
                   )}
+                  {(sinkingFundPlans ?? [])
+                    .filter((plan) => plan.targetType === 'envelope' && plan.targetId === row.envelopeId)
+                    .map((plan) => (
+                      <SinkingFundSummary key={plan.ruleId} plan={plan} variant="envelope" />
+                    ))}
                 </td>
                 <td className="py-2 pr-3">{fmt(row.targetMinor)}</td>
                 <td className="py-2 pr-3">
