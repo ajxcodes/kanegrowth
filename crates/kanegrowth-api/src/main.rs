@@ -117,6 +117,22 @@ fn api_router() -> Router<AppState> {
         .route("/auth/account/deletion-impact", get(auth_account_impact))
         .route("/auth/legal/accept", post(auth_legal_accept))
         .route("/workspaces", get(ws_list).post(ws_create))
+        .route("/workspaces/invites/received", get(ws_received_invites))
+        .route(
+            "/workspaces/invites/:invite_id/accept",
+            post(ws_accept_invite),
+        )
+        .route(
+            "/workspaces/invites/:invite_id/decline",
+            post(ws_decline_invite),
+        )
+        .route("/workspaces/:id/members", post(ws_invite_member))
+        .route("/workspaces/:id/invites", get(ws_pending_invites))
+        .route(
+            "/workspaces/:id/members/:user_id",
+            patch(ws_update_member_role).delete(ws_remove_member),
+        )
+        .route("/workspaces/:id/activity", get(ws_activity))
         .route(
             "/workspaces/:id",
             get(ws_get).patch(ws_update).put(ws_update),
@@ -633,6 +649,111 @@ async fn ws_update(
             }
         }
     }
+}
+
+// --- household membership + activity handlers (issue #23) ---
+fn api_error(err: String) -> (StatusCode, Json<serde_json::Value>) {
+    let status = match err.as_str() {
+        "forbidden" => StatusCode::FORBIDDEN,
+        "not_found" => StatusCode::NOT_FOUND,
+        _ => StatusCode::BAD_REQUEST,
+    };
+    (status, Json(serde_json::json!({ "error": err })))
+}
+
+async fn ws_invite_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(body): Json<WorkspaceInviteCreateRequest>,
+) -> Result<Json<ApiResponse<WorkspaceInviteDto>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::create_invite(&state.db, &id, &claims.sub, &body.email, &body.role)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_pending_invites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<Vec<WorkspaceInviteDto>>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::list_pending_invites(&state.db, &id, &claims.sub)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_received_invites(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Vec<WorkspaceInviteDto>>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::list_received_invites(&state.db, &claims.sub)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_accept_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<String>,
+) -> Result<Json<ApiResponse<WorkspaceDto>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::accept_invite(&state.db, &invite_id, &claims.sub)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_decline_invite(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(invite_id): Path<String>,
+) -> Result<Json<ApiResponse<WorkspaceInviteDto>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::decline_invite(&state.db, &invite_id, &claims.sub)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_update_member_role(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, user_id)): Path<(String, String)>,
+    Json(body): Json<WorkspaceMemberRoleRequest>,
+) -> Result<Json<ApiResponse<WorkspaceDto>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::update_member_role(&state.db, &id, &claims.sub, &user_id, &body.role)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+async fn ws_remove_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((id, user_id)): Path<(String, String)>,
+) -> Result<Json<ApiResponse<WorkspaceDto>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::remove_member(&state.db, &id, &claims.sub, &user_id)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
+}
+
+#[derive(Deserialize)]
+struct ActivityQuery {
+    limit: Option<i64>,
+}
+
+async fn ws_activity(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ActivityQuery>,
+) -> Result<Json<ApiResponse<Vec<WorkspaceActivityDto>>>, (StatusCode, Json<serde_json::Value>)> {
+    let claims = require_claims(&state, &headers)?;
+    crate::workspaces::list_activity(&state.db, &id, &claims.sub, q.limit)
+        .map(|v| Json(ApiResponse::data(v)))
+        .map_err(api_error)
 }
 
 // --- sync handlers ---

@@ -161,6 +161,7 @@ export const API_PATHS = {
         UPDATE: (workspaceId: string) => `/workspaces/${workspaceId}`,
         INVITE: (workspaceId: string) => `/workspaces/${workspaceId}/members`,
         PENDING_INVITES: (workspaceId: string) => `/workspaces/${workspaceId}/invites`,
+        ACTIVITY: (workspaceId: string) => `/workspaces/${workspaceId}/activity`,
         RECEIVED_INVITES: '/workspaces/invites/received',
         ACCEPT_INVITE: (inviteId: string) => `/workspaces/invites/${inviteId}/accept`,
         DECLINE_INVITE: (inviteId: string) => `/workspaces/invites/${inviteId}/decline`,

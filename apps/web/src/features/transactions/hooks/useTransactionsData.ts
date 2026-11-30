@@ -97,6 +97,8 @@ const toApiTransaction = (tx: LocalTransactionRecord, currency: string): Transac
     _id: tx._id,
     userId: tx.userId,
     workspaceId: tx.workspaceId ?? null,
+    createdBy: tx.createdBy ?? null,
+    updatedBy: tx.updatedBy ?? null,
     accountId: tx.accountId,
     categoryId: tx.categoryId,
     type: tx.type,

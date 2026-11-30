@@ -12,6 +12,8 @@ export interface Budget {
     _id: string
     userId: string
     workspaceId?: string | null
+    createdBy?: string | null
+    updatedBy?: string | null
     name?: string
     periodType: BudgetPeriodType
     periodStart: string

@@ -13,12 +13,19 @@ import RoleBadge from './components/RoleBadge'
 import { useWorkspace } from '@/app/providers/useWorkspace'
 import { useUser } from '@/app/providers/useUser'
 import { BRAND } from '@lib/brand'
-import type { Workspace, WorkspaceInvite, WorkspaceInviteFormData, WorkspaceInviteRole } from '@features/workspaces/types'
+import type {
+    Workspace,
+    WorkspaceActivityEntry,
+    WorkspaceInvite,
+    WorkspaceInviteFormData,
+    WorkspaceInviteRole,
+} from '@features/workspaces/types'
 import {
     acceptWorkspaceInvite,
     createWorkspace,
     declineWorkspaceInvite,
     fetchReceivedInvites,
+    fetchWorkspaceActivity,
     fetchWorkspacePendingInvites,
     inviteWorkspaceMember,
     removeWorkspaceMember,
@@ -27,7 +34,7 @@ import {
 import { getApiErrorMessage } from '@lib/apiError'
 import { formatRelativeTime } from '@lib/format'
 
-type WorkspacesTab = 'workspaces' | 'invitations'
+type WorkspacesTab = 'workspaces' | 'invitations' | 'activity'
 
 const emptyCreateForm = (): { name: string } => ({ name: '' })
 
@@ -90,10 +97,12 @@ const Workspaces = () => {
     const { workspaces, loading, error, refetchWorkspaces, setActiveWorkspace, activeWorkspaceId } =
         useWorkspace()
 
+    const tabParam = searchParams.get('tab')
     const activeTab: WorkspacesTab =
-        searchParams.get('tab') === 'invitations' ? 'invitations' : 'workspaces'
+        tabParam === 'invitations' ? 'invitations' : tabParam === 'activity' ? 'activity' : 'workspaces'
 
     const setActiveTab = (tab: WorkspacesTab) => {
+        setActivityError(null)
         if (tab === 'workspaces') {
             searchParams.delete('tab')
         } else {
@@ -126,6 +135,10 @@ const Workspaces = () => {
     const [invitesError, setInvitesError] = useState<string | null>(null)
     const [inviteActionId, setInviteActionId] = useState<string | null>(null)
 
+    const [activity, setActivity] = useState<WorkspaceActivityEntry[]>([])
+    const [activityLoading, setActivityLoading] = useState(false)
+    const [activityError, setActivityError] = useState<string | null>(null)
+
     const refreshList = useCallback(async () => {
         await refetchWorkspaces()
     }, [refetchWorkspaces])
@@ -152,9 +165,31 @@ const Workspaces = () => {
         }
     }, [])
 
+    const loadActivity = useCallback(async (workspaceId: string) => {
+        setActivityLoading(true)
+        setActivityError(null)
+        try {
+            const entries = await fetchWorkspaceActivity(workspaceId)
+            setActivity(entries)
+        } catch (err) {
+            setActivityError(getApiErrorMessage(err, 'Failed to load activity'))
+        } finally {
+            setActivityLoading(false)
+        }
+    }, [])
+
     useEffect(() => {
         void loadReceivedInvites()
     }, [loadReceivedInvites])
+
+    useEffect(() => {
+        if (activeTab !== 'activity') return
+        if (!activeWorkspaceId) {
+            setActivity([])
+            return
+        }
+        void loadActivity(activeWorkspaceId)
+    }, [activeTab, activeWorkspaceId, loadActivity])
 
     useEffect(() => {
         if (!selectedWorkspace) return
@@ -377,6 +412,13 @@ const Workspaces = () => {
                         </span>
                     )}
                 </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('activity')}
+                    className={tabButtonClass('activity')}
+                >
+                    Activity
+                </button>
             </div>
 
             {activeTab === 'workspaces' ? (
@@ -444,6 +486,43 @@ const Workspaces = () => {
                         </div>
                     )}
                 </AsyncContent>
+            ) : activeTab === 'activity' ? (
+                !activeWorkspaceId ? (
+                    <EmptyState
+                        title="No active workspace"
+                        description="Select a workspace to see its activity"
+                    />
+                ) : (
+                    <AsyncContent
+                        loading={activityLoading}
+                        error={activityError}
+                        data={activity}
+                        isEmpty={(items) => items.length === 0}
+                        loadingMessage="Loading activity..."
+                        emptyTitle="No household activity yet"
+                        emptyDescription="Changes members make to shared data will appear here."
+                        onRetry={() => void loadActivity(activeWorkspaceId)}
+                    >
+                        {(items) => (
+                            <div className="space-y-3">
+                                {items.map((entry) => (
+                                    <div
+                                        key={entry._id}
+                                        data-testid={`activity-${entry._id}`}
+                                        className="card flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
+                                    >
+                                        <p className="text-sm text-fg">
+                                            {entry.actorName} {entry.summary}
+                                        </p>
+                                        <p className="text-xs text-fg-muted shrink-0">
+                                            {formatRelativeTime(entry.createdAt)}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </AsyncContent>
+                )
             ) : (
                 <AsyncContent
                     loading={invitesLoading}

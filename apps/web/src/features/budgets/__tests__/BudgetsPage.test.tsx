@@ -56,7 +56,7 @@ const currentMonthPeriod = () => {
 
 /** Seeds an account, a master category, and one budget with a posted expense that counts toward
  * it - the same shape `domain/__tests__/localDomainParity.test.ts` uses for budget progress. */
-const seedBudgetWithProgress = async () => {
+const seedBudgetWithProgress = async (budgetOverrides: Partial<LocalBudget> = {}) => {
     const db = await getLocalDb()
     const nowIso = new Date().toISOString()
     const { periodStart, periodEnd, midMonth } = currentMonthPeriod()
@@ -100,6 +100,7 @@ const seedBudgetWithProgress = async () => {
             rollover: false,
             accountIds: [],
             isArchived: false,
+            ...budgetOverrides,
         } as LocalBudget,
     ])
     await transactionsRepo.upsertFromServer(db, [
@@ -252,5 +253,43 @@ describe('Budgets page (local-first)', () => {
         expect(screen.getByRole('dialog', { name: 'Edit budget' })).toBeInTheDocument()
         const unchanged = await budgetsRepo.findById(db, 'budget1')
         expect(unchanged?.amount).toBe(100000)
+    })
+})
+
+describe('Budget attribution (issue #23)', () => {
+    it('shows who last updated a budget', async () => {
+        await seedBudgetWithProgress({
+            workspaceId: 'ws-owned',
+            createdBy: 'user1',
+            updatedBy: 'user2',
+        })
+        localStorage.setItem('kanegrowth_active_workspace_id', 'ws-owned')
+        vi.mocked(axiosInstance.get).mockImplementation(async (url: string) => {
+            if (url === API_PATHS.WORKSPACES.GET_ALL) {
+                return {
+                    success: true,
+                    data: [
+                        {
+                            _id: 'ws-owned',
+                            name: 'Household',
+                            ownerId: 'user1',
+                            members: [
+                                { userId: 'user1', role: 'owner', fullName: 'Jamie Rivera' },
+                                { userId: 'user2', role: 'editor', fullName: 'Alex Kim' },
+                            ],
+                        },
+                    ],
+                }
+            }
+            return { success: true, data: [] }
+        })
+
+        renderWithProviders(<Budgets />, { route: '/budgets' })
+
+        await waitFor(() =>
+            expect(screen.getByTestId('budget-attribution-budget1')).toHaveTextContent(
+                'Updated by Alex Kim'
+            )
+        )
     })
 })

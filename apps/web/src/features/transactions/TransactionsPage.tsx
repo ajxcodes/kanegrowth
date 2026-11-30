@@ -38,6 +38,7 @@ import { getApiErrorMessage } from '@lib/apiError'
 import { formatCurrency, formatDisplayDate, toDateInputValue } from '@lib/format'
 import { attachReceiptToTransaction, uploadReceipt } from './receiptApi'
 import { useWorkspace } from '@/app/providers/useWorkspace'
+import { attributionActorId, resolveActorName } from '@features/workspaces/attribution'
 import WorkspaceReadOnlyBanner from '@features/workspaces/components/WorkspaceReadOnlyBanner'
 import QuickAddDropdown from './components/QuickAddDropdown'
 import TransactionFormModal from './components/TransactionFormModal'
@@ -640,6 +641,25 @@ const Transactions = () => {
     const hasAdvancedFilters = Boolean(dateFilterActive || tagFilter.length > 0 || statusFilter)
     const hasNonDefaultSort = sortBy !== 'date' || sortOrder !== 'desc'
 
+    /** Issue #23: prefer the recorded actor, then the legacy paid-by label. No stored ids means
+     * no attribution label at all - never fabricate an "Unknown user". */
+    const attributionLabel = (item: Transaction): string | null => {
+        const actorName = resolveActorName(
+            attributionActorId(item),
+            activeWorkspace?.members ?? [],
+            user
+        )
+        const isEdited = Boolean(
+            item.updatedBy && item.createdBy && item.updatedBy !== item.createdBy
+        )
+        if (actorName) {
+            return isEdited ? `Edited by ${actorName}` : transactionUserLabel(item.type, actorName)
+        }
+        return !isPersonal && item.userFullName
+            ? transactionUserLabel(item.type, item.userFullName)
+            : null
+    }
+
     return (
         <div>
             <PageHeader
@@ -1080,9 +1100,15 @@ const Transactions = () => {
                                             {accountNameById.get(item.accountId)
                                                 ? ` · ${accountNameById.get(item.accountId)}`
                                                 : ''}
-                                            {!isPersonal && item.userFullName
-                                                ? ` · ${transactionUserLabel(item.type, item.userFullName)}`
-                                                : ''}
+                                            {(() => {
+                                                const label = attributionLabel(item)
+                                                return label ? (
+                                                    <span data-testid={`tx-attribution-${item._id}`}>
+                                                        {' '}
+                                                        · {label}
+                                                    </span>
+                                                ) : null
+                                            })()}
                                         </p>
                                         {item.tags && item.tags.length > 0 && (
                                             <div className="flex flex-wrap gap-1.5 mt-2">

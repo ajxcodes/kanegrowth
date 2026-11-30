@@ -38,6 +38,7 @@ const OUTBOX_COLUMNS = [
     'operation',
     'payload',
     'baseUpdatedAt',
+    'actorId',
     'createdAt',
     'attempts',
     'lastError',
@@ -152,5 +153,45 @@ describe('offline relaunch (issue #18, AC2)', () => {
             'SELECT _dirty, _syncState FROM transactions'
         )
         expect(localRows).toEqual([{ _dirty: 0, _syncState: 'synced' }])
+    })
+
+    it('a queued offline edit keeps its actor across a restart', async () => {
+        const outbox = createOutbox(createSqliteOutboxStore(db))
+        const op = await outbox.enqueue({
+            entity: 'transaction:txn-actor',
+            operation: 'update',
+            payload: {
+                _id: 'txn-actor',
+                userId: 'user1',
+                accountId: 'acct1',
+                categoryId: 'cat1',
+                type: 'expense',
+                amount: 4200,
+                date: '2026-11-27',
+            },
+            baseUpdatedAt: '2026-11-27T00:00:00.000Z',
+            actorId: 'user-1',
+        })
+
+        // Simulated restart while the op is still queued.
+        const outboxRows = await snapshot(db, '_outbox', OUTBOX_COLUMNS)
+        await db.close()
+
+        db = await MemorySqliteDriver.create()
+        await runMigrations(db, MIGRATIONS)
+        await restore(db, '_outbox', OUTBOX_COLUMNS, outboxRows)
+        setLocalDb(db)
+        resetSyncEngineForTests()
+
+        setOnline(true)
+        pushOutboxOps.mockResolvedValue({
+            results: [{ opId: op.opId, status: 'applied', resultId: 'srv-txn-actor' }],
+            checkpoint: 'c1',
+        })
+
+        await syncNow()
+
+        const pushedOps = pushOutboxOps.mock.calls[0][0] as Array<{ actorId?: string }>
+        expect(pushedOps[0].actorId).toBe('user-1')
     })
 })

@@ -17,6 +17,7 @@ const MIGRATION_0008: &str = include_str!("../migrations/0008_auth_profile_setti
 const MIGRATION_0009: &str = include_str!("../migrations/0009_notifications.sql");
 const MIGRATION_0010: &str =
     include_str!("../../../apps/web/src/platform/db/migrations/sql/0010_import_presets.sql");
+const MIGRATION_0011: &str = include_str!("../migrations/0011_household_attribution.sql");
 
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, MIGRATION_0001),
@@ -29,6 +30,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (8, MIGRATION_0008),
     (9, MIGRATION_0009),
     (10, MIGRATION_0010),
+    (11, MIGRATION_0011),
 ];
 
 pub fn run_migrations(conn: &Connection) -> Result<(), String> {

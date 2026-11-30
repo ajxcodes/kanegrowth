@@ -1,7 +1,7 @@
 import axiosInstance from '@lib/axiosInstance'
 import { API_PATHS } from '@lib/apiPaths'
 import type { ApiResponse } from '@lib/types/api'
-import type { Workspace, WorkspaceInvite, WorkspaceInviteFormData, WorkspaceInviteRole, WorkspaceMember, WorkspaceRole } from '@features/workspaces/types'
+import type { Workspace, WorkspaceActivityEntry, WorkspaceInvite, WorkspaceInviteFormData, WorkspaceInviteRole, WorkspaceMember, WorkspaceRole } from '@features/workspaces/types'
 import { unwrapApiData } from '@lib/apiHelpers'
 
 const WORKSPACE_ROLES: WorkspaceRole[] = ['owner', 'editor', 'viewer']
@@ -77,6 +77,15 @@ export const inviteWorkspaceMember = async (
         payload
     )
     return unwrapApiData(response)
+}
+
+export const fetchWorkspaceActivity = async (
+    workspaceId: string
+): Promise<WorkspaceActivityEntry[]> => {
+    const response = await axiosInstance.get<ApiResponse<WorkspaceActivityEntry[]>>(
+        API_PATHS.WORKSPACES.ACTIVITY(workspaceId)
+    )
+    return unwrapApiData(response) ?? []
 }
 
 export const fetchReceivedInvites = async (): Promise<WorkspaceInvite[]> => {

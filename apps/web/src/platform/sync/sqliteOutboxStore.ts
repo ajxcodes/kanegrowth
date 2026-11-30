@@ -8,6 +8,7 @@ interface OutboxRow extends LocalDbRow {
     operation: string
     payload: string
     baseUpdatedAt: string | null
+    actorId: string | null
     createdAt: string
     attempts: number
     lastError: string | null
@@ -20,6 +21,7 @@ const rowToOp = (row: OutboxRow): OutboxOp => ({
     operation: row.operation as OutboxOperation,
     payload: JSON.parse(row.payload) as Record<string, unknown>,
     baseUpdatedAt: row.baseUpdatedAt ?? undefined,
+    actorId: row.actorId ?? undefined,
     attempts: row.attempts,
     lastError: row.lastError,
     enqueuedAt: row.createdAt,
@@ -30,14 +32,15 @@ const rowToOp = (row: OutboxRow): OutboxOp => ({
 export const createSqliteOutboxStore = (db: LocalDb): OutboxStore => ({
     async insert(op) {
         await db.exec(
-            `INSERT INTO _outbox (opId, entity, operation, payload, baseUpdatedAt, createdAt, attempts, lastError, nextAttemptAt)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO _outbox (opId, entity, operation, payload, baseUpdatedAt, actorId, createdAt, attempts, lastError, nextAttemptAt)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 op.opId,
                 op.entity,
                 op.operation,
                 JSON.stringify(op.payload),
                 op.baseUpdatedAt ?? null,
+                op.actorId ?? null,
                 op.enqueuedAt,
                 op.attempts,
                 op.lastError,

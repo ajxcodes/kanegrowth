@@ -3,6 +3,7 @@ import { buildOutboxEntity, TABLE_TO_ENTITY } from '../../sync/entityMap'
 import { createOutbox } from '../../sync/outbox'
 import { createSqliteOutboxStore } from '../../sync/sqliteOutboxStore'
 import { registerBackgroundSync } from '../../pwa/backgroundSync'
+import { getStoredOwnerId } from '../localStoreOwner'
 import type { EncryptionCapableDb } from '../encryption/EncryptionCapableDb'
 import { isEncryptedField } from '../encryption/serialization'
 
@@ -68,8 +69,16 @@ export interface SyncableRecord {
   _id: string
   updatedAt: string
   deletedAt?: string | null
+  /** Issue #23: server-owned attribution, stamped locally for optimistic rendering. */
+  createdBy?: string | null
+  updatedBy?: string | null
   [field: string]: unknown
 }
+
+/** The signed-in actor id, or `undefined` when no owner has been seeded yet. A missing owner must
+ * never block a local write - it only means the write goes out unattributed. */
+const storedActorId = async (db: LocalDb): Promise<string | undefined> =>
+  (await getStoredOwnerId(db)) ?? undefined
 
 interface SyncableRow extends LocalDbRow {
   data: string
@@ -279,14 +288,21 @@ export class Repository<T extends SyncableRecord> {
    * SQLite transaction"). `db` should already be the transaction handle from `LocalDb.transaction()`.
    */
   async create(db: LocalDb, doc: T): Promise<T> {
-    await this.upsertLocal(db, doc, 'pending')
+    const actorId = await storedActorId(db)
+    const stamped = {
+      ...doc,
+      createdBy: doc.createdBy ?? actorId,
+      updatedBy: actorId,
+    } as T
+    await this.upsertLocal(db, stamped, 'pending')
     const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
     await outbox.enqueue({
       entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
       operation: 'create',
-      payload: doc as unknown as Record<string, unknown>,
+      payload: stamped as unknown as Record<string, unknown>,
+      actorId,
     })
-    return doc
+    return stamped
   }
 
   /**
@@ -304,18 +320,27 @@ export class Repository<T extends SyncableRecord> {
 
   /** `baseUpdatedAt` is the record's `updatedAt` before this edit - the server's conflict precondition. */
   async update(db: LocalDb, doc: T, baseUpdatedAt: string): Promise<T> {
-    await this.upsertLocal(db, doc, 'pending')
+    const actorId = await storedActorId(db)
+    const existing = await this.findById(db, doc._id)
+    const stamped = {
+      ...doc,
+      createdBy: doc.createdBy ?? existing?.createdBy,
+      updatedBy: actorId,
+    } as T
+    await this.upsertLocal(db, stamped, 'pending')
     const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
     await outbox.enqueue({
       entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
       operation: 'update',
-      payload: doc as unknown as Record<string, unknown>,
+      payload: stamped as unknown as Record<string, unknown>,
       baseUpdatedAt,
+      actorId,
     })
-    return doc
+    return stamped
   }
 
   async remove(db: LocalDb, id: string): Promise<void> {
+    const actorId = await storedActorId(db)
     const existing = await this.findById(db, id)
     const deletedAt = new Date().toISOString()
     await db.exec(
@@ -328,6 +353,7 @@ export class Repository<T extends SyncableRecord> {
       entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], id),
       operation: 'delete',
       payload: { _id: id, ...(record?.workspaceId ? { workspaceId: record.workspaceId } : {}) },
+      actorId,
     })
   }
 }
@@ -344,10 +370,17 @@ export async function enqueueGroupedTransactionCreate(
   entityRecordId: string,
   payload: Record<string, unknown>
 ): Promise<void> {
+  const actorId = await storedActorId(db)
+  const stamped = {
+    ...payload,
+    createdBy: payload.createdBy ?? actorId,
+    updatedBy: actorId,
+  }
   const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
   await outbox.enqueue({
     entity: buildOutboxEntity('transaction', entityRecordId),
     operation: 'create',
-    payload,
+    payload: stamped,
+    actorId,
   })
 }

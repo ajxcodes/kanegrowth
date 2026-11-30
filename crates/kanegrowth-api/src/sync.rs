@@ -247,6 +247,7 @@ fn upsert_record(
     record: &Value,
     user_id: &str,
     workspace_id: Option<&str>,
+    actor_id: &str,
 ) -> Result<String, String> {
     let id = record
         .get("_id")
@@ -279,7 +280,27 @@ fn upsert_record(
         user_id.to_string()
     };
 
+    // Authorship is server-owned: the existing row's `createdBy` always wins over a client
+    // payload, and only a document that did not exist yet takes the acting member as creator.
+    // Only `data` is read back: personal tables have no `workspaceId` column, so the fuller
+    // `read_record` would fail for them and lose an existing creator.
+    let existing_created_by = conn
+        .query_row(
+            &format!("SELECT data FROM {} WHERE _id = ?1", table),
+            params![id],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|data| serde_json::from_str::<Value>(&data).ok())
+        .and_then(|doc| {
+            doc.get("createdBy")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        });
+
     let mut rec = record.clone();
+    rec["createdBy"] = json!(existing_created_by.unwrap_or_else(|| actor_id.to_string()));
+    rec["updatedBy"] = json!(actor_id);
     if rec.get("updatedAt").is_none() {
         rec["updatedAt"] = json!(updated_at.clone());
     }
@@ -547,14 +568,15 @@ pub fn push(
     workspace_id: Option<String>,
     req: SyncPushRequest,
 ) -> Result<PushResponse, String> {
-    if let Some(w) = &workspace_id {
-        // also check req workspace? use param
-        if !crate::workspaces::is_member(db, w, user_id) {
+    // Effective workspace: the query/body workspace wins, then the request body's own field.
+    let eff_workspace = workspace_id.clone().or(req.workspace_id.clone());
+    // Editor gate before the `Db` guard is taken: viewers may bootstrap/pull but never push, and
+    // this also replaces the per-op membership check that would re-lock the same mutex below.
+    if let Some(w) = &eff_workspace {
+        if !crate::workspaces::can_edit(db, w, user_id) {
             return Err("forbidden".to_string());
         }
     }
-    // effective workspace
-    let eff_workspace = workspace_id.clone().or(req.workspace_id.clone());
 
     let mut results = Vec::new();
     let mut applied: usize = 0;
@@ -608,11 +630,31 @@ pub fn push(
         } else {
             eff_workspace.clone()
         };
-        if let Some(w) = &op_workspace {
-            if !crate::workspaces::is_member(db, w, user_id) {
-                return Err("forbidden".to_string());
+        // No per-op `is_member(db, …)` here: `db`'s mutex is already held by `conn` above, so
+        // locking it again would deadlock. The pre-lock editor gate covers the whole batch.
+
+        // Attribution actor: an offline op may name the household member who made the edit, but
+        // only a current owner/editor of the effective workspace (or the authenticated subject
+        // itself) is honoured - anything else falls back to the authenticated subject.
+        let requested_actor = op
+            .actor_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let actor_id = match requested_actor {
+            Some(a) if a == user_id => a.to_string(),
+            Some(a)
+                if op_workspace.as_deref().is_some_and(|w| {
+                    matches!(
+                        crate::workspaces::role_for_conn(&conn, w, a).as_deref(),
+                        Some("owner") | Some("editor")
+                    )
+                }) =>
+            {
+                a.to_string()
             }
-        }
+            _ => user_id.to_string(),
+        };
 
         let record_id = op
             .payload
@@ -639,7 +681,14 @@ pub fn push(
                     } else {
                         // already exists same owner: treat as applied (upsert)
                         let _ = (data, updated_at);
-                        upsert_record(&conn, table, &op.payload, user_id, op_workspace.as_deref())?;
+                        upsert_record(
+                            &conn,
+                            table,
+                            &op.payload,
+                            user_id,
+                            op_workspace.as_deref(),
+                            &actor_id,
+                        )?;
                         status = "applied".to_string();
                     }
                 } else {
@@ -649,7 +698,14 @@ pub fn push(
                         payload["updatedAt"] = json!(now_iso());
                     }
                     // ensure userId/workspaceId in payload? upsert handles
-                    upsert_record(&conn, table, &payload, user_id, op_workspace.as_deref())?;
+                    upsert_record(
+                        &conn,
+                        table,
+                        &payload,
+                        user_id,
+                        op_workspace.as_deref(),
+                        &actor_id,
+                    )?;
                     status = "applied".to_string();
                 }
             }
@@ -678,6 +734,7 @@ pub fn push(
                                 &payload,
                                 user_id,
                                 op_workspace.as_deref(),
+                                &actor_id,
                             )?;
                             status = "applied".to_string();
                         }
@@ -687,7 +744,14 @@ pub fn push(
                         if payload.get("updatedAt").is_none() {
                             payload["updatedAt"] = json!(now_iso());
                         }
-                        upsert_record(&conn, table, &payload, user_id, op_workspace.as_deref())?;
+                        upsert_record(
+                            &conn,
+                            table,
+                            &payload,
+                            user_id,
+                            op_workspace.as_deref(),
+                            &actor_id,
+                        )?;
                         status = "applied".to_string();
                     }
                 } else {
@@ -696,7 +760,14 @@ pub fn push(
                     if payload.get("updatedAt").is_none() {
                         payload["updatedAt"] = json!(now_iso());
                     }
-                    upsert_record(&conn, table, &payload, user_id, op_workspace.as_deref())?;
+                    upsert_record(
+                        &conn,
+                        table,
+                        &payload,
+                        user_id,
+                        op_workspace.as_deref(),
+                        &actor_id,
+                    )?;
                     status = "applied".to_string();
                 }
             }
@@ -713,7 +784,14 @@ pub fn push(
                     payload["updatedAt"] = json!(now_iso());
                 }
                 // if existing, merge updatedAt? just upsert
-                upsert_record(&conn, table, &payload, user_id, op_workspace.as_deref())?;
+                upsert_record(
+                    &conn,
+                    table,
+                    &payload,
+                    user_id,
+                    op_workspace.as_deref(),
+                    &actor_id,
+                )?;
                 status = "applied".to_string();
             }
             _ => {
@@ -723,6 +801,37 @@ pub fn push(
 
         if status == "applied" {
             applied += 1;
+            // One audit row per applied non-personal workspace op. The replay `continue` above
+            // runs first, so a repeated opId never duplicates. A logging failure must never fail
+            // a push whose document already applied.
+            if let Some(w) = &op_workspace {
+                if !entity_map::is_personal_entity(&op.entity) {
+                    let actor_name = crate::workspaces::user_display_name(&conn, &actor_id);
+                    let summary = crate::workspaces::activity_summary(
+                        &op.entity,
+                        &op.operation,
+                        &op.payload,
+                        &record_id,
+                    );
+                    if let Err(e) = crate::workspaces::record_activity(
+                        &conn,
+                        w,
+                        &actor_id,
+                        actor_name.as_deref(),
+                        &op.entity,
+                        &record_id,
+                        &op.operation,
+                        &summary,
+                    ) {
+                        tracing::warn!(
+                            "activity log insert failed for {} {}: {}",
+                            op.entity,
+                            record_id,
+                            e
+                        );
+                    }
+                }
+            }
         }
 
         // store sync_operation
@@ -732,7 +841,7 @@ pub fn push(
             result_id.clone()
         };
         conn.execute(
-            "INSERT INTO sync_operations (op_id, user_id, workspace_id, entity, record_id, operation, result_status, result_id, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            "INSERT INTO sync_operations (op_id, user_id, workspace_id, entity, record_id, operation, result_status, result_id, created_at, actor_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
                 op.op_id,
                 user_id,
@@ -742,7 +851,8 @@ pub fn push(
                 op.operation,
                 status,
                 rid_for_store,
-                now_iso()
+                now_iso(),
+                actor_id
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -843,7 +953,7 @@ mod tests {
             "currentBalance": 10.5,
             "updatedAt": "2026-01-01T00:00:00Z"
         });
-        upsert_record(&conn, "accounts", &rec, "u1", None).unwrap();
+        upsert_record(&conn, "accounts", &rec, "u1", None, "u1").unwrap();
         let val: f64 = conn
             .query_row(
                 "SELECT currentBalance FROM accounts WHERE _id='acc1'",

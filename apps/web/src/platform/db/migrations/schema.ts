@@ -6,6 +6,7 @@ import receiptsSql from './sql/0004_receipts.sql?raw'
 import analyticsExtensionsSql from './sql/0005_analytics_extensions.sql?raw'
 import envelopeAssignmentsSql from './sql/0007_envelope_assignments.sql?raw'
 import importPresetsSql from './sql/0010_import_presets.sql?raw'
+import outboxActorSql from './sql/0011_outbox_actor.sql?raw'
 
 /**
  * The app's real, versioned schema history. Each entry's `up` runs the
@@ -55,6 +56,12 @@ export const MIGRATIONS: Migration[] = [
     version: 10,
     up: async (tx) => {
       await tx.exec(importPresetsSql)
+    },
+  },
+  {
+    version: 11,
+    up: async (tx) => {
+      await tx.exec(outboxActorSql)
     },
   },
 ]

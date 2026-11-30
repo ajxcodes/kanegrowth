@@ -342,9 +342,9 @@ describe('TR-42 delete enqueues tombstone delete op', () => {
 // ── TR-43 ────────────────────────────────────────────────────────────────────────────────────
 
 describe('TR-43 migration 0007 creates envelopeAssignments and sync registration complete', () => {
-  it('runMigrations reaches version 10; table exists; ENTITY_TO_TABLE; SYNCABLE_TABLES; PROMOTED_COLUMNS', async () => {
+  it('runMigrations reaches version 11; table exists; ENTITY_TO_TABLE; SYNCABLE_TABLES; PROMOTED_COLUMNS', async () => {
     const ver = await db.select<{ version: number }>(`SELECT version FROM _schema_version WHERE id=1`)
-    expect(ver[0].version).toBe(10)
+    expect(ver[0].version).toBe(11)
     // table exists
     await expect(db.exec(`SELECT _id, userId, kind, envelopeId, month, amountMinor, data, updatedAt FROM envelopeAssignments LIMIT 0`)).resolves.not.toThrow()
     expect(ENTITY_TO_TABLE.envelopeAssignment).toBe('envelopeAssignments')
