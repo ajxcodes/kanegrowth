@@ -62,6 +62,7 @@ export type SyncableTableName =
   | 'savingsGoalContributions'
   | 'transactionTemplates'
   | 'envelopeAssignments'
+  | 'importPresets'
 
 export interface SyncableRecord {
   _id: string
@@ -122,6 +123,8 @@ const PROMOTED_COLUMNS: Record<SyncableTableName, readonly string[]> = {
   transactionTemplates: ['userId', 'name'],
   // Migration 0007 envelope/ zero-based budgeting; kind/envelopeId/amountMinor NOT NULL, defaults applied.
   envelopeAssignments: ['userId', 'workspaceId', 'kind', 'envelopeId', 'month', 'amountMinor'],
+  // Migration 0010 personal column-mapping presets; name/accountId NOT NULL, defaults applied.
+  importPresets: ['userId', 'accountId', 'name'],
 }
 
 /** Mirrors the Mongoose schema defaults for promoted fields that are optional on the wire but NOT NULL locally. */
@@ -144,6 +147,8 @@ const PROMOTED_COLUMN_DEFAULTS: Readonly<Record<string, unknown>> = {
   kind: 'assignment',
   envelopeId: '',
   amountMinor: 0,
+  accountId: '',
+  name: '',
 }
 
 /** SQLite has no boolean type; promoted boolean fields (isArchived, isActive) store as 0/1. */

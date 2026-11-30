@@ -33,6 +33,7 @@ export interface CategoryEditFormData {
 export type CategorizationMatchType =
     | 'description_contains'
     | 'description_equals'
+    | 'description_regex'
     | 'amount_range'
     | 'account_id'
 

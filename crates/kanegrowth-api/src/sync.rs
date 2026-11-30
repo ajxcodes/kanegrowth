@@ -124,6 +124,10 @@ fn apply_defaults(table: &str, values: &mut std::collections::BTreeMap<String, V
             set_if_missing(values, "envelopeId", json!(""));
             set_if_missing(values, "amountMinor", json!(0));
         }
+        "importPresets" => {
+            set_if_missing(values, "name", json!(""));
+            set_if_missing(values, "accountId", json!(""));
+        }
         _ => {}
     }
 }
@@ -403,6 +407,7 @@ pub fn bootstrap(
         savings_goal_contributions: vec![],
         transaction_templates: vec![],
         envelope_assignments: vec![],
+        import_presets: vec![],
     };
 
     // map entity -> field
@@ -418,6 +423,7 @@ pub fn bootstrap(
         ("savingsGoalContribution", "savingsGoalContributions"),
         ("transactionTemplate", "transactionTemplates"),
         ("envelopeAssignment", "envelopeAssignments"),
+        ("importPreset", "importPresets"),
     ];
 
     let mut all_cursor: Vec<(String, String)> = Vec::new();
@@ -448,6 +454,7 @@ pub fn bootstrap(
             "savingsGoalContributions" => snap.savings_goal_contributions = arr,
             "transactionTemplates" => snap.transaction_templates = arr,
             "envelopeAssignments" => snap.envelope_assignments = arr,
+            "importPresets" => snap.import_presets = arr,
             _ => {}
         }
     }

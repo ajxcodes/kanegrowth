@@ -25,10 +25,12 @@ import type { Account } from '@features/accounts/types'
 import type { CategorizationMatchType, CategorizationRule, CategorizationRuleFormData, CategorizationRuleTestResult } from '@features/categories/types'
 import { getApiErrorMessage } from '@lib/apiError'
 import { formatCurrency } from '@lib/format'
+import { validateCategorizationRegex } from '@shared/categorization'
 
 const MATCH_TYPE_OPTIONS: { value: CategorizationMatchType; label: string }[] = [
     { value: 'description_contains', label: 'Description contains' },
     { value: 'description_equals', label: 'Description equals' },
+    { value: 'description_regex', label: 'Description matches regex' },
     { value: 'amount_range', label: 'Amount range' },
     { value: 'account_id', label: 'Account' },
 ]
@@ -65,6 +67,8 @@ const buildMatchSummary = (rule: CategorizationRule, accounts: Account[]): strin
             return `Contains "${rule.matchValue ?? ''}"`
         case 'description_equals':
             return `Equals "${rule.matchValue ?? ''}"`
+        case 'description_regex':
+            return `Matches /${rule.matchValue ?? ''}/i`
         case 'amount_range': {
             const min = rule.amountMin
             const max = rule.amountMax
@@ -138,7 +142,11 @@ const buildPayload = (form: CategorizationRuleFormData): CategorizationRuleInput
         isActive: form.isActive,
     }
 
-    if (form.matchType === 'description_contains' || form.matchType === 'description_equals') {
+    if (
+        form.matchType === 'description_contains' ||
+        form.matchType === 'description_equals' ||
+        form.matchType === 'description_regex'
+    ) {
         payload.matchValue = form.matchValue.trim()
     }
 
@@ -240,6 +248,11 @@ const CategorizationRules = () => {
             !form.matchValue.trim()
         ) {
             return 'Match text is required'
+        }
+
+        if (form.matchType === 'description_regex') {
+            const regexError = validateCategorizationRegex(form.matchValue.trim())
+            if (regexError) return regexError
         }
 
         if (form.matchType === 'amount_range' && !form.amountMin.trim() && !form.amountMax.trim()) {
@@ -374,6 +387,25 @@ const CategorizationRules = () => {
                         required
                         disabled={disabled}
                     />
+                )
+            case 'description_regex':
+                return (
+                    <div>
+                        <FormField
+                            label="Match pattern (regex)"
+                            value={form.matchValue}
+                            onChange={(v) => setForm((current) => ({ ...current, matchValue: v }))}
+                            placeholder={String.raw`^COSTCO #\d+`}
+                            required
+                            disabled={disabled}
+                        />
+                        <p className="mt-1 text-xs text-text-muted">
+                            Case-insensitive, matched against the transaction title/description. Patterns are
+                            capped at 200 characters and anchored patterns see at most the first 2,000 characters;
+                            unsafe nested quantifiers are rejected. Imported row titles are stored truncated to
+                            200 characters.
+                        </p>
+                    </div>
                 )
             case 'amount_range':
                 return (

@@ -1,4 +1,5 @@
 import React from 'react'
+import { Toaster } from 'react-hot-toast'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderWithProviders, screen, waitFor, within, userEvent, fireEvent, pickCategory } from '@/test/test-utils'
 import CategorizationRules from '../CategorizationRulesPage'
@@ -159,6 +160,49 @@ describe('CategorizationRules (local-first rule CRUD)', () => {
         await waitFor(() => expect(screen.queryByText('Coffee shops')).not.toBeInTheDocument())
 
         expect(await rulesRepo.findById(db, 'rule-1')).toBeNull()
+    })
+
+    it('rejects an invalid regex pattern when saving a rule', async () => {
+        const db = await seedFixtures()
+        const user = userEvent.setup()
+
+        renderWithProviders(
+            <>
+                <CategorizationRules />
+                <Toaster />
+            </>,
+            { route: '/categories/rules' }
+        )
+        await waitFor(() => expect(screen.getByText('Coffee shops')).toBeInTheDocument())
+
+        await user.click(screen.getByRole('button', { name: 'Create rule' }))
+        const dialog = await screen.findByRole('dialog')
+        await user.type(within(dialog).getByPlaceholderText('e.g. Coffee shops'), 'Regex rule')
+
+        // The match-type <select> is the first combobox in the form (before the category picker).
+        const matchTypeSelect = within(dialog).getAllByRole('combobox')[0]
+        await user.selectOptions(matchTypeSelect, 'description_regex')
+
+        const patternInput = within(dialog).getByPlaceholderText(String.raw`^COSTCO #\d+`)
+        // user-event reads `[` as the start of a key descriptor, so set the literal bracket directly.
+        fireEvent.change(patternInput, { target: { value: '[' } })
+        await pickCategory(user, 'Coffee', dialog)
+
+        submitClosestForm(within(dialog).getByRole('button', { name: 'Create rule' }))
+
+        expect(await screen.findByText(/Invalid regular expression/i)).toBeInTheDocument()
+        expect(screen.queryByText('Regex rule')).not.toBeInTheDocument()
+        expect(await rulesRepo.list(db)).toHaveLength(1)
+
+        // Replace with a valid anchored pattern and save again.
+        await user.clear(patternInput)
+        await user.type(patternInput, String.raw`^COSTCO #\d+`)
+        submitClosestForm(within(dialog).getByRole('button', { name: 'Create rule' }))
+
+        await waitFor(() => expect(screen.getByText('Regex rule')).toBeInTheDocument())
+        const created = (await rulesRepo.list(db)).find((rule) => rule.name === 'Regex rule')
+        expect(created?.matchType).toBe('description_regex')
+        expect(created?.matchValue).toBe(String.raw`^COSTCO #\d+`)
     })
 
     it('tests a sample transaction against local rules with ruleMatchesTransactionLocal, no network call', async () => {

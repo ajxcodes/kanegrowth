@@ -18,6 +18,7 @@ const REPOSITORIES: Record<SeedableField, Repository<SyncableRecord>> = {
   savingsGoalContributions: new Repository('savingsGoalContributions' as SyncableTableName),
   transactionTemplates: new Repository('transactionTemplates' as SyncableTableName),
   envelopeAssignments: new Repository('envelopeAssignments' as SyncableTableName),
+  importPresets: new Repository('importPresets' as SyncableTableName),
 }
 
 /**

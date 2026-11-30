@@ -24,6 +24,7 @@ export const SYNCABLE_TABLES = [
     'savingsGoalContributions',
     'transactionTemplates',
     'envelopeAssignments',
+    'importPresets',
 ] as const
 
 let outboxInstance: Outbox | null = null

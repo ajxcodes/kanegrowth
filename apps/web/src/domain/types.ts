@@ -1,4 +1,5 @@
 import type { AccountType, TransactionStatus, TransactionType } from '@shared/types'
+import type { ColumnMapping, ImportDelimiter, ImportFormat } from '@shared/csvImport'
 import type { SyncableRecord } from '@platform/db/repositories/Repository'
 
 /**
@@ -111,7 +112,7 @@ export interface LocalSavingsGoalContribution extends SyncableRecord {
 export interface LocalCategorizationRule extends SyncableRecord {
   userId: string
   name: string
-  matchType: 'description_contains' | 'description_equals' | 'amount_range' | 'account_id'
+  matchType: 'description_contains' | 'description_equals' | 'description_regex' | 'amount_range' | 'account_id'
   matchValue?: string
   amountMin?: number
   amountMax?: number
@@ -120,6 +121,21 @@ export interface LocalCategorizationRule extends SyncableRecord {
   tags?: string[]
   priority: number
   isActive: boolean
+}
+
+/**
+ * Personal (userId-scoped, no workspaceId) syncable column-mapping preset. `accountId` is the exact
+ * `LocalAccount._id` it belongs to; `''` means "any account". Built-in layouts are never persisted —
+ * only user-saved presets live in this table. `mapping` is the same `ColumnMapping` the delivered
+ * preview consumes.
+ */
+export interface LocalImportPreset extends SyncableRecord {
+  userId: string
+  accountId: string
+  name: string
+  format?: ImportFormat | null
+  delimiter?: ImportDelimiter
+  mapping: ColumnMapping
 }
 
 export interface LocalTag extends SyncableRecord {
