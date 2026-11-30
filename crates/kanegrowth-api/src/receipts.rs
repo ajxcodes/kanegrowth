@@ -128,6 +128,49 @@ fn verified_external_id(receipt: &ReceiptRow) -> Option<String> {
     }
 }
 
+/// Issue #34: blob ids for every receipt row an account deletion is about to remove.
+///
+/// Call this *after* the shared-workspace `userId` reassignment pass: only rows still owned by the
+/// departing user are returned, so a receipt inherited by a surviving owner keeps its blob. Ids are
+/// derived through `verified_external_id`, never taken from a bare `externalId`, and `store` keeps
+/// one adapter's ids away from another's `delete`.
+pub(crate) fn receipt_blob_ids_owned_by(
+    conn: &Connection,
+    user_id: &str,
+    store: &str,
+) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT _id, userId, workspaceId, originalFilename, mimeType, size, externalId, \
+             createdAt, updatedAt FROM receipts WHERE userId = ?1 AND store = ?2",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![user_id, store], |r| {
+            Ok(ReceiptRow {
+                id: r.get(0)?,
+                user_id: r.get(1)?,
+                workspace_id: r.get(2)?,
+                original_filename: r.get(3)?,
+                mime_type: r.get(4)?,
+                size: r.get(5)?,
+                external_id: r.get(6)?,
+                created_at: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut ids = Vec::new();
+    for row in rows {
+        let row = row.map_err(|e| e.to_string())?;
+        if let Some(external_id) = verified_external_id(&row) {
+            ids.push(external_id);
+        }
+    }
+    Ok(ids)
+}
+
 fn select_receipt(conn: &Connection, id: &str, include_deleted: bool) -> Option<ReceiptRow> {
     let deleted_clause = if include_deleted {
         ""
