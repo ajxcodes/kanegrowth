@@ -12,6 +12,7 @@ import BudgetProgressBar from './components/BudgetProgressBar'
 import AccountMultiSelect from './components/AccountMultiSelect'
 import AddIncomeDialog from './components/AddIncomeDialog'
 import EnvelopeTable from './components/EnvelopeTable'
+import { useSinkingFunds } from '@features/sinking-funds/hooks/useSinkingFunds'
 import ReadyToAssignBar from './components/ReadyToAssignBar'
 import { useEnvelopeLedger } from './hooks/useEnvelopeLedger'
 import { DEFAULT_TIMEZONE } from '@shared/timezone'
@@ -188,6 +189,9 @@ const Budgets = ({ addIncome }: { addIncome?: boolean }) => {
         migrateCapToEnvelopeTarget: migrateCap,
         recordIncome,
     } = useEnvelopeLedger({ month, workspaceId: activeWorkspaceId ?? null, timezone })
+
+    // The viewed month drives envelope funding, so the row's set-aside/gap follows the selector.
+    const { plans: sinkingFundPlans } = useSinkingFunds({ month })
 
     // `/income` mounts `<Budgets addIncome />`, opening the Add Income / Paycheck dialog.
     React.useEffect(() => {
@@ -538,6 +542,7 @@ const Budgets = ({ addIncome }: { addIncome?: boolean }) => {
                 />
                 <EnvelopeTable
                     view={envelopeView}
+                    sinkingFundPlans={sinkingFundPlans}
                     currency={preferredCurrency}
                     month={month}
                     onMonthChange={setMonth}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act } from 'react'
 import { render, renderWithProviders, screen, waitFor } from '@/test/test-utils'
 import type { EnvelopeMonthView } from '@domain/envelope'
+import type { LocalSinkingFundDerivation } from '@domain/sinkingFunds'
 import { tableInvalidationBus } from '@lib/tableInvalidationBus'
 import { resetLocalDbForTests } from '@platform/db/localDbInstance'
 import { useEnvelopeLedger } from '../hooks/useEnvelopeLedger'
@@ -50,6 +51,42 @@ describe('EnvelopeTable', () => {
     // month selector + close/reopen
     expect(screen.getByTestId('month-selector')).toBeInTheDocument()
     expect(screen.getByTestId('close-month-button')).toBeInTheDocument()
+  })
+
+  // Issue #24 (TR-13): a bill linked to a sinking-fund envelope renders its set-aside on that row.
+  it('renders the linked bill set-aside on a sinking-fund envelope row', () => {
+    const plan: LocalSinkingFundDerivation = {
+      ruleId: 'rule-insurance',
+      ruleTitle: 'Home insurance',
+      currency: 'USD',
+      interval: 'yearly',
+      nextDueDate: '2027-03-01',
+      amountMinor: 120000,
+      monthlySetAsideMinor: 10000,
+      targetType: 'envelope',
+      targetId: 'fun',
+      targetName: 'Fun',
+      targetMissing: false,
+      fundedMinor: 20000,
+      gapMinor: 100000,
+      monthsUntilDue: 4,
+      requiredMonthlyToCatchUpMinor: 25000,
+      isInArrears: false,
+      isFunded: false,
+    }
+
+    render(
+      <EnvelopeTable
+        view={view}
+        currency="USD"
+        month="2027-01"
+        sinkingFundPlans={[plan]}
+      />
+    )
+
+    expect(screen.getByTestId('sinking-fund-envelope-rule-insurance')).toHaveTextContent('$100.00/mo');
+    // Only the linked row gets the summary, not every sinking-fund envelope.
+    expect(screen.getAllByTestId(/sinking-fund-envelope-/)).toHaveLength(1)
   })
 
   it('assigned editor → assign; move → moveAllocation; no SQL in component', async () => {

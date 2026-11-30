@@ -39,6 +39,9 @@ export interface RecurringRuleInput {
     paymentMethod?: string
     tags: string[]
     isActive: boolean
+    /** Optional sinking-fund link (issue #24); `null`/absent means unlinked. */
+    sinkingFundTargetType?: 'goal' | 'envelope' | null
+    sinkingFundTargetId?: string | null
 }
 
 export interface UseRecurringDataResult {
@@ -77,6 +80,8 @@ const toRuleView = (rule: LocalRecurringRule): RecurringRule => ({
     isActive: rule.isActive,
     isArchived: rule.isArchived,
     isCancelled: rule.isCancelled,
+    sinkingFundTargetType: rule.sinkingFundTargetType ?? null,
+    sinkingFundTargetId: rule.sinkingFundTargetId ?? null,
     updatedAt: rule.updatedAt,
 })
 
@@ -94,6 +99,8 @@ const buildRestPayload = (input: RecurringRuleInput): Record<string, unknown> =>
         paymentMethod: input.paymentMethod,
         tags: input.tags,
         isActive: input.isActive,
+        sinkingFundTargetType: input.sinkingFundTargetType ?? null,
+        sinkingFundTargetId: input.sinkingFundTargetId ?? null,
     }
     if (input.interval === 'custom') {
         payload.customIntervalDays = input.customIntervalDays
@@ -191,6 +198,8 @@ export const useRecurringData = (): UseRecurringDataResult => {
                 isActive: input.isActive,
                 isArchived: false,
                 isCancelled: false,
+                sinkingFundTargetType: input.sinkingFundTargetType ?? null,
+                sinkingFundTargetId: input.sinkingFundTargetId ?? null,
             }
             await db.transaction(async (tx) => {
                 await recurringRepo.create(tx, doc)
@@ -217,6 +226,8 @@ export const useRecurringData = (): UseRecurringDataResult => {
                     paymentMethod: input.paymentMethod,
                     tags: input.tags,
                     isActive: input.isActive,
+                    sinkingFundTargetType: input.sinkingFundTargetType ?? null,
+                    sinkingFundTargetId: input.sinkingFundTargetId ?? null,
                 }
                 await recurringRepo.update(tx, updated, existing.updatedAt)
             })

@@ -4,7 +4,7 @@ import axiosInstance from '@lib/axiosInstance'
 import { API_PATHS } from '@lib/apiPaths'
 import { resetLocalDbForTests, getLocalDb } from '@platform/db/localDbInstance'
 import { Repository } from '@platform/db/repositories/Repository'
-import type { LocalSavingsGoal } from '@domain/types'
+import type { LocalRecurringRule, LocalSavingsGoal } from '@domain/types'
 import type { User } from '@lib/types/api'
 import SavingsGoals from '../SavingsGoalsPage'
 
@@ -35,6 +35,7 @@ const mockUser: User = {
 }
 
 const goalsRepo = new Repository<LocalSavingsGoal>('savingsGoals')
+const recurringRepo = new Repository<LocalRecurringRule>('recurringRules')
 
 /** Seeds one active goal with a partial balance - matches the fixture shape used by
  * `domain/__tests__/localDomainParity.test.ts` for savings goal progress. */
@@ -59,6 +60,56 @@ const seedGoal = async () => {
         } as LocalSavingsGoal,
     ])
 
+    return db
+}
+
+/**
+ * Issue #24 (TR-12): an insurance goal funded with `$300.00` and an annual `$1,200.00` bill linked
+ * to it, both seeded through `upsertFromServer` - the same function the pull loop calls - so the
+ * goal card shows the `$100.00/mo` derivation a second client would compute.
+ */
+const seedLinkedInsuranceBill = async () => {
+    await seedGoal()
+    const db = await getLocalDb()
+
+    await goalsRepo.upsertFromServer(db, [
+        {
+            _id: 'goal-insurance',
+            updatedAt: new Date().toISOString(),
+            userId: 'user1',
+            workspaceId: null,
+            name: 'Insurance fund',
+            targetAmount: 120000,
+            currentAmount: 30000,
+            currency: 'USD',
+            targetDate: null,
+            status: 'active',
+            accountId: null,
+            autoContribution: { enabled: false, amount: 0, interval: 'monthly' },
+        } as LocalSavingsGoal,
+    ])
+    await recurringRepo.upsertFromServer(db, [
+        {
+            _id: 'rule-insurance',
+            updatedAt: new Date().toISOString(),
+            userId: 'user1',
+            workspaceId: null,
+            title: 'Home insurance',
+            type: 'expense',
+            amount: 120000,
+            currency: 'USD',
+            accountId: 'acc-1',
+            categoryId: 'cat-1',
+            interval: 'yearly',
+            nextDueDate: '2027-03-01',
+            tags: [],
+            isActive: true,
+            isArchived: false,
+            isCancelled: false,
+            sinkingFundTargetType: 'goal',
+            sinkingFundTargetId: 'goal-insurance',
+        },
+    ])
     return db
 }
 
@@ -88,6 +139,20 @@ describe('SavingsGoals page (local-first)', () => {
         expect(screen.getByText(/\$250\.00 saved/)).toBeInTheDocument()
         expect(screen.getByText(/\$750\.00 to go/)).toBeInTheDocument()
         expect(screen.getByText('25% complete')).toBeInTheDocument()
+    })
+
+    // Issue #24 (TR-12): the linked bill's derived set-aside is visible on the goal card.
+    it('shows the linked bill set-aside on the goal after a pull-shaped local seed', async () => {
+        await seedLinkedInsuranceBill()
+
+        renderWithProviders(<SavingsGoals />)
+
+        await waitFor(() => expect(screen.getByText('Insurance fund')).toBeInTheDocument())
+        await waitFor(() =>
+            expect(screen.getByTestId('sinking-fund-goal-rule-insurance')).toBeInTheDocument()
+        )
+
+        expect(screen.getByTestId('sinking-fund-goal-rule-insurance')).toHaveTextContent('$100.00/mo');
     })
 
     it('shows a standing note that projected completion dates are estimates (V2)', async () => {

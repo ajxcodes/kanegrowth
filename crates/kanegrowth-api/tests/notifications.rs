@@ -121,17 +121,25 @@ fn boot(db: &str, port: u16, extra: &[(&str, &str)]) -> ApiServer {
     }
 }
 
-/// Like `boot`, but keeps an existing database file (used by the restart test).
+/// Like `boot`, but keeps an existing database file (used by the restart tests).
 fn reboot_existing(db: &str, port: u16) -> ApiServer {
+    reboot_existing_with_env(db, port, &[])
+}
+
+/// `reboot_existing` with extra environment, so a restart can keep the same ntfy endpoint.
+fn reboot_existing_with_env(db: &str, port: u16, extra: &[(&str, &str)]) -> ApiServer {
     let bin = env!("CARGO_BIN_EXE_kanegrowth-api");
-    let child = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .env("KANEGROWTH_BIND", format!("127.0.0.1:{port}"))
         .env("KANEGROWTH_DB_PATH", db)
         .env("KANEGROWTH_JWT_SECRET", "test-secret")
         .env("KANEGROWTH_CORS_ORIGINS", "http://localhost:8080")
-        .env("KANEGROWTH_DEV_AUTH_TOKENS", "1")
-        .spawn()
-        .unwrap();
+        .env("KANEGROWTH_DEV_AUTH_TOKENS", "1");
+    for (key, value) in extra {
+        command.env(key, value);
+    }
+    let child = command.spawn().unwrap();
     wait_health(port);
     ApiServer {
         child,
@@ -689,6 +697,116 @@ fn a_due_recurring_rule_emits_a_bill_due_notification() {
     assert_eq!(rows.len(), 1, "expected one bill_due row: {payload}");
     assert_eq!(rows[0]["referenceType"], "recurring_rule");
     assert_eq!(rows[0]["referenceId"], "rule-rent");
+}
+
+// --- TR-14 (issue #24) ---
+
+/// One bill due date must produce exactly one `bill_due` row and at most one ntfy publish, no matter
+/// how many times `GET /notifications` or an applied `POST /sync/push` re-evaluates it, and no matter
+/// whether the process was restarted on the same SQLite file. The durable marker is the unique
+/// `(user_id, dedupe_key)` index with key `bill_due:<ruleId>:<rawNextDueDate>`.
+#[test]
+fn bill_reminders_are_idempotent_across_repeated_evaluation_and_restart() {
+    let db = temp_db("notif_bill_idempotent");
+    let mock = MockNtfy::spawn();
+    let mut server = boot(
+        &db,
+        18161,
+        &[
+            ("NTFY_URL", mock.base_url.as_str()),
+            ("NTFY_TOPIC", "test-topic"),
+        ],
+    );
+    let (token, user_id) = register(&server.base, "bill-idempotent@example.com");
+
+    let due = (chrono::Utc::now() + chrono::Duration::days(2))
+        .format("%Y-%m-%d")
+        .to_string();
+    let rule = json!({
+        "_id": "rule-idempotent",
+        "userId": user_id,
+        "accountId": "acc-checking",
+        "categoryId": "cat-insurance",
+        "title": "Home insurance",
+        "amount": 120000,
+        "interval": "yearly",
+        "nextDueDate": due,
+        "isActive": true,
+        "isArchived": false,
+        "isCancelled": false,
+        "updatedAt": chrono::Utc::now().to_rfc3339(),
+    });
+    push(
+        &server.base,
+        &token,
+        vec![op("rule-idempotent", "recurringRule", rule)],
+    );
+
+    // Wait until the first delivery has settled so the publish count is a real measurement.
+    let payload = notifications(&server.base, &token);
+    let rows = rows_of_type(&payload, "bill_due");
+    assert_eq!(rows.len(), 1, "expected one bill_due row: {payload}");
+    let id = rows[0]["_id"].as_str().unwrap().to_string();
+    wait_for_status(&server.base, &token, &id, "sent");
+
+    // Repeated list evaluation.
+    for _ in 0..3 {
+        let repeated = notifications(&server.base, &token);
+        assert_eq!(
+            rows_of_type(&repeated, "bill_due").len(),
+            1,
+            "repeated list evaluation must not duplicate a bill_due row: {repeated}"
+        );
+    }
+
+    // Repeated sync-push evaluation (an applied push re-runs the due checks).
+    push(
+        &server.base,
+        &token,
+        vec![op(
+            "idempotent-account",
+            "account",
+            account_record(&user_id, "acc-idempotent", "Idempotent"),
+        )],
+    );
+
+    let payload = notifications(&server.base, &token);
+    assert_eq!(
+        rows_of_type(&payload, "bill_due").len(),
+        1,
+        "repeated list/sync evaluation must not duplicate a bill_due row: {payload}"
+    );
+    assert_eq!(
+        mock.hits().len(),
+        1,
+        "repeated evaluation must not re-publish: {:?}",
+        mock.hits()
+    );
+
+    // Restart on the same SQLite file, with ntfy still configured, so a second publish would be
+    // observable if the dedupe marker were lost.
+    stop(server);
+    server = reboot_existing_with_env(
+        &db,
+        18161,
+        &[
+            ("NTFY_URL", mock.base_url.as_str()),
+            ("NTFY_TOPIC", "test-topic"),
+        ],
+    );
+
+    let payload = notifications(&server.base, &token);
+    assert_eq!(
+        rows_of_type(&payload, "bill_due").len(),
+        1,
+        "a restart must not duplicate a bill_due row: {payload}"
+    );
+    assert_eq!(
+        mock.hits().len(),
+        1,
+        "a restart must not re-publish the same due date: {:?}",
+        mock.hits()
+    );
 }
 
 // --- TR-15 ---

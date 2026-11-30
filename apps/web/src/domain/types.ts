@@ -162,6 +162,9 @@ export interface LocalRecurringRule extends SyncableRecord {
   isActive: boolean
   isArchived: boolean
   isCancelled: boolean
+  /** Optional sinking-fund link (issue #24); rides inside the synced `data` document. */
+  sinkingFundTargetType?: 'goal' | 'envelope' | null
+  sinkingFundTargetId?: string | null
 }
 
 export interface LocalTransactionTemplate extends SyncableRecord {
