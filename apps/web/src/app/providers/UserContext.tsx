@@ -18,16 +18,8 @@ import { handleTokenRevoked, TOKEN_REVOKED_EVENT } from '@lib/tokenRevokedFlow'
 import { getSyncStatus } from '@platform/sync/syncEngine'
 import { provisionLocalDb } from '@platform/db/provisionLocalDb'
 import { SESSION_EXPIRED_EVENT } from '@lib/sessionEvents'
-import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
-import { STANDALONE_FIXTURE_META } from '@platform/db/repositories/analyticsSeed'
-
-const STANDALONE_LOCAL_USER: User = {
-    _id: STANDALONE_FIXTURE_META.userId,
-    fullName: 'KaneGrowth Household',
-    email: 'household@kanegrowth.local',
-    preferredCurrency: 'USD',
-    dateFormat: 'mm/dd/yy',
-}
+import { getAppModeSnapshot, isLocalOnlyMode } from '@lib/appMode'
+import { getOrCreateLocalProfile, toLocalUser } from '@lib/localProfile'
 
 interface UserContextType {
     user: User | null
@@ -83,14 +75,48 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
         void clearStoredRefreshToken()
     }, [applyUser])
 
+    /**
+     * Issue #41: hydrate the reserved local household identity straight from device storage. No
+     * `setCachedUser` - the local profile is the durable source, and caching it would let a later
+     * cloud boot mistake it for a server session. Preferences are applied directly so the local
+     * user still drives currency/date formatting.
+     */
+    const applyLocalUser = useCallback(() => {
+        const profile = getOrCreateLocalProfile()
+        setUser(toLocalUser(profile))
+        setPreferredCurrency(profile.preferredCurrency)
+        setDateFormat(profile.dateFormat)
+    }, [])
+
     const updateUser = useCallback(
         (userData: User) => {
+            // Issue #41: the local profile is the durable source of truth. Caching it as the
+            // last-known *server* user would let a later cloud boot treat household preferences
+            // as a session remnant, so local mode updates in-memory state only.
+            if (isLocalOnlyMode()) {
+                setUser(userData)
+                if (userData.preferredCurrency) {
+                    setPreferredCurrency(userData.preferredCurrency)
+                } else {
+                    resetPreferredCurrency()
+                }
+                if (userData.dateFormat) {
+                    setDateFormat(userData.dateFormat)
+                } else {
+                    resetDateFormat()
+                }
+                return
+            }
             applyUser(userData)
         },
         [applyUser]
     )
 
     const logout = useCallback(async () => {
+        if (isLocalOnlyMode()) {
+            toast.error('Sign in to sync to manage an account session.')
+            return
+        }
         try {
             // Desktop sends its keychain-held refresh token so the server can revoke it
             // (SEC-11 / BUG-24); on the web this is null and the cookie is revoked instead.
@@ -104,6 +130,10 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     }, [clearUser])
 
     const logoutAllSessions = useCallback(async () => {
+        if (isLocalOnlyMode()) {
+            toast.error('Sign in to sync to manage an account session.')
+            return
+        }
         try {
             await axiosInstance.post(API_PATHS.AUTH.LOGOUT_ALL)
         } catch {
@@ -114,14 +144,23 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
     }, [clearUser])
 
     const deleteAccount = useCallback(async (password: string) => {
+        if (isLocalOnlyMode()) {
+            throw new Error('Account deletion requires an account. Sign in to sync first.')
+        }
         await axiosInstance.delete(API_PATHS.AUTH.DELETE_ACCOUNT, { data: { password } })
         clearUser()
         notifyIfPinCleared(await wipeLocalData())
     }, [clearUser])
 
     const restoreSession = useCallback(async () => {
-        if (isStandaloneLocalEnabled()) {
-            applyUser(STANDALONE_LOCAL_USER)
+        const appMode = getAppModeSnapshot()
+        if (appMode.mode === 'local') {
+            // Fresh Tauri install: stay a guest so the desktop welcome can offer the first-run
+            // choice. Isolation is already on (the resolved mode is local) - we just do not
+            // hydrate an identity yet.
+            if (!appMode.needsFirstRunChoice) {
+                applyLocalUser()
+            }
             setIsInitializing(false)
             return
         }
@@ -172,7 +211,7 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
         } finally {
             setIsInitializing(false)
         }
-    }, [applyUser, clearUser])
+    }, [applyUser, applyLocalUser, clearUser])
 
     useEffect(() => {
         void restoreSession()
@@ -180,6 +219,8 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
     useEffect(() => {
         const onTokenRevoked = () => {
+            // Local-only mode has no server session to revoke, and must never wipe local data.
+            if (isLocalOnlyMode()) return
             revocationInProgress.current = true
             void (async () => {
                 let hasUnsyncedChanges = false
@@ -208,6 +249,7 @@ const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
     useEffect(() => {
         const onSessionExpired = () => {
+            if (isLocalOnlyMode()) return
             clearUser()
             toast.error('Your session has expired. Please sign in again.')
             // SEC-38: an involuntary logout must also clear the local store so it can't be read by

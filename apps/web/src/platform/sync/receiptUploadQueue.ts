@@ -6,6 +6,7 @@ import { API_PATHS } from '@lib/apiPaths'
 import { getApiErrorMessage } from '@lib/apiError'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { isNetworkError } from '../offline/reachability'
+import { isLocalOnlyMode } from '@lib/appMode'
 import type { ApiResponse, Receipt } from '@lib/types/api'
 
 /**
@@ -334,6 +335,9 @@ export const uploadReceiptEntryToServer = async (entry: ReceiptUploadEntry, blob
  * retried forever against data that no longer exists.
  */
 export const flushReceiptUploads = async (db: LocalDb): Promise<void> => {
+    // Issue #41: local-only mode keeps receipts on-device; their queued uploads wait for an
+    // explicit sign-in to sync rather than retrying against an API this mode forbids.
+    if (isLocalOnlyMode()) return
     const queue = createReceiptUploadQueue(createSqliteReceiptUploadStore(db))
     await queue.flush(async (entry) => {
         const cached = await getReceiptBlob(db, entry.localBlobId)

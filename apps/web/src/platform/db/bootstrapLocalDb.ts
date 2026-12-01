@@ -7,10 +7,12 @@ import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { isLocalPinEnabled } from '@lib/localPinFlag'
 import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
 import { isTauriRuntime } from '@lib/isTauri'
+import { getAppModeSnapshot, isLocalOnlyMode } from '@lib/appMode'
+import { LOCAL_USER_ID } from '@lib/localProfile'
+import { getStoredOwnerId, setStoredOwnerId } from './localStoreOwner'
+import { resolveLocalDbFilename } from './localDbFilename'
 import { migrateLegacyPinKeys, purgeLocalPinKeys } from '../offline/pinStorage'
 import { ensureStandaloneDemoSeed } from './repositories/analyticsSeed'
-
-const LOCAL_DB_FILENAME = 'kanegrowth.sqlite3'
 
 export type LocalDbStorageMode = 'tauri' | 'opfs' | 'memory-fallback'
 
@@ -18,15 +20,15 @@ let activeStorageMode: LocalDbStorageMode = 'opfs'
 
 export const getLocalDbStorageMode = (): LocalDbStorageMode => activeStorageMode
 
-const openDriver = async (): Promise<LocalDb> => {
+const openDriver = async (filename: string): Promise<LocalDb> => {
   if (isTauriRuntime()) {
     activeStorageMode = 'tauri'
     const { TauriSqlDriver } = await import('./TauriSqlDriver')
-    return TauriSqlDriver.create(LOCAL_DB_FILENAME)
+    return TauriSqlDriver.create(filename)
   }
   try {
     const { SqliteWasmDriver } = await import('./SqliteWasmDriver')
-    const driver = await SqliteWasmDriver.create(LOCAL_DB_FILENAME)
+    const driver = await SqliteWasmDriver.create(filename)
     activeStorageMode = 'opfs'
     return driver
   } catch (error) {
@@ -48,18 +50,23 @@ const openDriver = async (): Promise<LocalDb> => {
  * which is exactly where the old bare "Failed to load local data" came from. Doing it here lets
  * `bootstrapLocalDb` classify the store as damaged before the app renders.
  */
-const createMigratedDriver = async (): Promise<LocalDb> => {
-  const db = await openDriver()
+const createMigratedDriver = async (filename: string): Promise<LocalDb> => {
+  const db = await openDriver(filename)
   await runMigrations(db, MIGRATIONS)
   await db.select('SELECT count(*) FROM _sync_meta')
   if (isStandaloneLocalEnabled()) {
     await ensureStandaloneDemoSeed(db)
   }
+  // Issue #41: local rows need an owner for `Repository` attribution. Stamped once, never in
+  // cloud mode (where provisioning records the real signed-in account instead).
+  if (isLocalOnlyMode() && !(await getStoredOwnerId(db))) {
+    await setStoredOwnerId(db, LOCAL_USER_ID)
+  }
   return db
 }
 
 /** Deletes the on-disk local store (+ its WAL/SHM sidecars) so a fresh one can be created. */
-const destroyLocalStoreFile = async (): Promise<void> => {
+const destroyLocalStoreFile = async (filename: string): Promise<void> => {
   if (isTauriRuntime()) {
     const { invoke } = await import('@tauri-apps/api/core')
     try {
@@ -67,11 +74,11 @@ const destroyLocalStoreFile = async (): Promise<void> => {
     } catch {
       // Not open (or already closed) - nothing to detach before the unlink.
     }
-    await invoke('db_reset_file', { filename: LOCAL_DB_FILENAME })
+    await invoke('db_reset_file', { filename })
     return
   }
   const { SqliteWasmDriver } = await import('./SqliteWasmDriver')
-  await SqliteWasmDriver.deleteStore(LOCAL_DB_FILENAME)
+  await SqliteWasmDriver.deleteStore(filename)
 }
 
 /**
@@ -118,7 +125,7 @@ export const bootstrapLocalDb = async (): Promise<void> => {
   }
 
   try {
-    const db = await createMigratedDriver()
+    const db = await createMigratedDriver(resolveLocalDbFilename(getAppModeSnapshot().mode))
     setLocalDb(db)
   } catch (error) {
     console.error('Local database failed to open or migrate; entering recovery mode', error)
@@ -133,8 +140,9 @@ export const bootstrapLocalDb = async (): Promise<void> => {
  * failing disk), leaving health `damaged` so the gate can show a retry.
  */
 export const rebuildLocalDb = async (): Promise<void> => {
-  await destroyLocalStoreFile()
-  const db = await createMigratedDriver()
+  const filename = resolveLocalDbFilename(getAppModeSnapshot().mode)
+  await destroyLocalStoreFile(filename)
+  const db = await createMigratedDriver(filename)
   setLocalDb(db)
 }
 
@@ -146,6 +154,6 @@ export const rebuildLocalDb = async (): Promise<void> => {
  * unsynced offline changes over a problem a retry fixes.
  */
 export const retryLocalDbOpen = async (): Promise<void> => {
-  const db = await createMigratedDriver()
+  const db = await createMigratedDriver(resolveLocalDbFilename(getAppModeSnapshot().mode))
   setLocalDb(db)
 }

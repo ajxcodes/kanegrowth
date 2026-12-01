@@ -3,6 +3,7 @@ import { API_PATHS } from '@lib/apiPaths'
 import type { ApiResponse, NotificationPreferences } from '@lib/types/api'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
 import type { NotificationListPayload, NotificationType } from './types'
 
 /** Server representation of one notification-centre row. */
@@ -62,7 +63,7 @@ export interface NotificationEventInput {
  * A delivery failure must never change the caller's result, so the error is swallowed.
  */
 export const emitNotificationEvent = async (event: NotificationEventInput): Promise<void> => {
-    if (isStandaloneLocalEnabled()) return
+    if (isStandaloneLocalEnabled() || isLocalOnlyMode()) return
     try {
         await axiosInstance.post(API_PATHS.NOTIFICATIONS.EVENTS, event)
     } catch {

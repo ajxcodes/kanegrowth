@@ -11,6 +11,7 @@ import {
 import { getApiErrorMessage } from '@lib/apiError'
 import { formatRelativeTime } from '@lib/format'
 import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
 
 const notificationLink = (type: string, referenceId?: string): string | null => {
     if (!referenceId) return null
@@ -43,7 +44,7 @@ const NotificationCenter: React.FC = () => {
     const panelRef = useRef<HTMLDivElement>(null)
 
     const fetchNotifications = useCallback(async () => {
-        if (isStandaloneLocalEnabled()) {
+        if (isStandaloneLocalEnabled() || isLocalOnlyMode()) {
             setNotifications([])
             setUnreadCount(0)
             return

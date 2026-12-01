@@ -4,6 +4,9 @@ import { createOutbox } from '../../sync/outbox'
 import { createSqliteOutboxStore } from '../../sync/sqliteOutboxStore'
 import { registerBackgroundSync } from '../../pwa/backgroundSync'
 import { getStoredOwnerId } from '../localStoreOwner'
+import { isLocalFirstEnabled } from '@lib/localFirstFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
+import { shouldCaptureOutboxOps } from '../../sync/syncPolicy'
 import type { EncryptionCapableDb } from '../encryption/EncryptionCapableDb'
 import { isEncryptedField } from '../encryption/serialization'
 
@@ -49,6 +52,14 @@ const deserializeData = async <T>(db: LocalDb, data: string): Promise<T> => {
 /** Every outbox op captured here should also nudge the browser to wake the service worker for a
  * flush attempt even if this tab later closes (Sprint 13.8) - see `pwa/backgroundSync.ts`. */
 const outboxOptions = { onEnqueued: () => void registerBackgroundSync() }
+
+/**
+ * Issue #41: local-only mode never writes the outbox (there is no workspace to push to). The
+ * cloud path keeps its historic behaviour even when the local-first engine is off, so a
+ * non-local-first web build (and the repository's own direct tests) still capture ops.
+ */
+const shouldWriteOutboxOps = (): boolean =>
+  shouldCaptureOutboxOps() || (!isLocalFirstEnabled() && !isLocalOnlyMode())
 
 /** The syncable entity tables created by migration 0001 (see `sql/0001_init.sql`), plus the
  * issue #25 receipt metadata tables (`sql/0012_receipt_sync.sql`). */
@@ -313,13 +324,15 @@ export class Repository<T extends SyncableRecord> {
       updatedBy: actorId,
     } as T
     await this.upsertLocal(db, stamped, 'pending')
-    const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
-    await outbox.enqueue({
-      entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
-      operation: 'create',
-      payload: stamped as unknown as Record<string, unknown>,
-      actorId,
-    })
+    if (shouldWriteOutboxOps()) {
+      const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
+      await outbox.enqueue({
+        entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
+        operation: 'create',
+        payload: stamped as unknown as Record<string, unknown>,
+        actorId,
+      })
+    }
     return stamped
   }
 
@@ -346,14 +359,16 @@ export class Repository<T extends SyncableRecord> {
       updatedBy: actorId,
     } as T
     await this.upsertLocal(db, stamped, 'pending')
-    const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
-    await outbox.enqueue({
-      entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
-      operation: 'update',
-      payload: stamped as unknown as Record<string, unknown>,
-      baseUpdatedAt,
-      actorId,
-    })
+    if (shouldWriteOutboxOps()) {
+      const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
+      await outbox.enqueue({
+        entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], doc._id),
+        operation: 'update',
+        payload: stamped as unknown as Record<string, unknown>,
+        baseUpdatedAt,
+        actorId,
+      })
+    }
     return stamped
   }
 
@@ -367,12 +382,14 @@ export class Repository<T extends SyncableRecord> {
     )
     const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
     const record = existing as unknown as Record<string, unknown> | null
-    await outbox.enqueue({
-      entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], id),
-      operation: 'delete',
-      payload: { _id: id, ...(record?.workspaceId ? { workspaceId: record.workspaceId } : {}) },
-      actorId,
-    })
+    if (shouldWriteOutboxOps()) {
+      await outbox.enqueue({
+        entity: buildOutboxEntity(TABLE_TO_ENTITY[this.table], id),
+        operation: 'delete',
+        payload: { _id: id, ...(record?.workspaceId ? { workspaceId: record.workspaceId } : {}) },
+        actorId,
+      })
+    }
   }
 }
 
@@ -395,10 +412,12 @@ export async function enqueueGroupedTransactionCreate(
     updatedBy: actorId,
   }
   const outbox = createOutbox(createSqliteOutboxStore(db), outboxOptions)
-  await outbox.enqueue({
-    entity: buildOutboxEntity('transaction', entityRecordId),
-    operation: 'create',
-    payload: stamped,
-    actorId,
-  })
+  if (shouldWriteOutboxOps()) {
+    await outbox.enqueue({
+      entity: buildOutboxEntity('transaction', entityRecordId),
+      operation: 'create',
+      payload: stamped,
+      actorId,
+    })
+  }
 }

@@ -31,9 +31,8 @@ import PinSetupPrompt from '@features/onboarding/components/PinSetupPrompt'
 import PinSettings from '@features/settings/components/PinSettings'
 import WorkspaceSwitcher from '@features/workspaces/components/WorkspaceSwitcher'
 import { useUser } from '../providers/useUser'
+import { useCapabilities } from '../providers/useCapabilities'
 import toast from 'react-hot-toast'
-import axiosInstance from '@lib/axiosInstance'
-import { API_PATHS } from '@lib/apiPaths'
 import CurrencySelect from '@ui/inputs/CurrencySelect'
 import Modal from '@ui/Modal'
 import ExternalLink from '@ui/ExternalLink'
@@ -45,8 +44,7 @@ import {
     PAGE_SIZE_OPTIONS,
     type DateFormat,
 } from '@lib/userPreferences'
-import type { ApiResponse, User } from '@lib/types/api'
-import { unwrapApiData } from '@lib/apiHelpers'
+import type { User } from '@lib/types/api'
 import { getApiErrorMessage } from '@lib/apiError'
 import NotificationCenter from '@features/notifications/components/NotificationCenter'
 import { updateNotificationPreferences } from '@features/notifications/api'
@@ -61,9 +59,13 @@ import ExchangeRatesSettings from '@features/settings/components/ExchangeRatesSe
 import SyncSettings from '@features/settings/components/SyncSettings'
 import DesktopUpdateSettings from '@features/settings/components/DesktopUpdateSettings'
 import SyncStatusBadge from '@features/settings/components/SyncStatusBadge'
+import AppModeSettings from '@features/app-mode/components/AppModeSettings'
+import { updateUserProfile } from '@features/settings/userPreferencesApi'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { isLocalPinEnabled } from '@lib/localPinFlag'
 import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
+import { isSyncEngineEnabled } from '@platform/sync/syncPolicy'
 import { startSyncEngine, syncNow } from '@platform/sync/syncEngine'
 import { countUnsyncedChanges, syncBeforeSignOut } from '@platform/offline/signOutFlow'
 import SignOutDialog from '@features/settings/components/SignOutDialog'
@@ -107,6 +109,7 @@ const navLinkClass = ({ isActive }: { isActive: boolean }): string =>
 
 const DashboardLayout: React.FC = () => {
     const { user, updateUser, logout, logoutAllSessions } = useUser()
+    const caps = useCapabilities()
     const navigate = useNavigate()
     const [mobileOpen, setMobileOpen] = useState(false)
     const [settingsOpen, setSettingsOpen] = useState(false)
@@ -120,16 +123,16 @@ const DashboardLayout: React.FC = () => {
     const [signOutSyncing, setSignOutSyncing] = useState(false)
 
     useEffect(() => {
-        if (!isLocalFirstEnabled() || isStandaloneLocalEnabled()) return
+        if (!isSyncEngineEnabled()) return
         const stop = startSyncEngine()
         void syncNow()
         return stop
     }, [])
 
     // V5: keep the stored timezone in step with the device, once per session. Self-guarded and
-    // silent - see `utils/timezoneSync.ts`.
+    // silent - see `utils/timezoneSync.ts`. Local-only mode has no account row to PATCH.
     useEffect(() => {
-        if (isStandaloneLocalEnabled()) return
+        if (isStandaloneLocalEnabled() || isLocalOnlyMode()) return
         void syncTimezoneOncePerSession(user, updateUser)
     }, [user, updateUser])
 
@@ -144,10 +147,8 @@ const DashboardLayout: React.FC = () => {
 
         setSavingCurrency(true)
         try {
-            const response = await axiosInstance.patch<ApiResponse<User>>(API_PATHS.AUTH.UPDATE_USER, {
-                preferredCurrency: value,
-            })
-            updateUser(unwrapApiData(response))
+            const updated = await updateUserProfile({ preferredCurrency: value as User['preferredCurrency'] })
+            updateUser(updated)
             toast.success('Default currency updated across all records')
         } catch (error) {
             toast.error(getApiErrorMessage(error, 'Failed to update currency'))
@@ -203,10 +204,8 @@ const DashboardLayout: React.FC = () => {
 
         setSavingDisplay(true)
         try {
-            const response = await axiosInstance.patch<ApiResponse<User>>(API_PATHS.AUTH.UPDATE_USER, {
-                dateFormat: value,
-            })
-            updateUser(unwrapApiData(response))
+            const updated = await updateUserProfile({ dateFormat: value })
+            updateUser(updated)
             toast.success('Date format updated')
         } catch (error) {
             toast.error(getApiErrorMessage(error, 'Failed to update date format'))
@@ -220,10 +219,8 @@ const DashboardLayout: React.FC = () => {
 
         setSavingDisplay(true)
         try {
-            const response = await axiosInstance.patch<ApiResponse<User>>(API_PATHS.AUTH.UPDATE_USER, {
-                pageSize: value,
-            })
-            updateUser(unwrapApiData(response))
+            const updated = await updateUserProfile({ pageSize: value })
+            updateUser(updated)
             toast.success('Cards per page updated')
         } catch (error) {
             toast.error(getApiErrorMessage(error, 'Failed to update cards per page'))
@@ -288,16 +285,22 @@ const DashboardLayout: React.FC = () => {
         closeMobile()
     }
 
+    const visibleNavItems = navItems.filter((item) => {
+        if (item.to === '/workspaces') return caps.householdWorkspaces
+        if (item.to === '/saver' || item.to === '/pushover') return caps.saver
+        return true
+    })
+
     const sidebarContent = (
         <>
             <div className="shrink-0 px-4 py-6 border-b border-border-subtle">
                 <BrandLogo size="sm" showTagline linkTo="/dashboard" />
             </div>
 
-            <WorkspaceSwitcher />
+            {caps.householdWorkspaces && <WorkspaceSwitcher />}
 
             <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-1">
-                {navItems.map((item) => (
+                {visibleNavItems.map((item) => (
                     <NavLink
                         key={item.to}
                         to={item.to}
@@ -377,8 +380,8 @@ const DashboardLayout: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        {isLocalFirstEnabled() && <SyncStatusBadge />}
-                        <NotificationCenter />
+                        {caps.syncStatus && isLocalFirstEnabled() && <SyncStatusBadge />}
+                        {caps.notifications && <NotificationCenter />}
                         <ExternalLink
                             href={DOCS_URL}
                             className="flex items-center gap-2 rounded-lg border border-border-subtle px-3 py-2 text-sm font-medium text-text-muted hover:text-accent hover:border-accent/40 transition-colors"
@@ -443,91 +446,104 @@ const DashboardLayout: React.FC = () => {
                             </select>
                         </label>
                         <div className="mt-4 space-y-3">
-                            <label className="flex items-center justify-between gap-3 text-sm text-text-secondary">
-                                <span>Bill due reminders</span>
-                                <input
-                                    type="checkbox"
-                                    checked={user?.notificationPreferences?.billRemindersEnabled ?? true}
-                                    onChange={(event) =>
-                                        void handleBillRemindersToggle(event.target.checked)
-                                    }
-                                    disabled={savingNotifications}
-                                    aria-label="Bill due reminders"
-                                    data-testid="bill-reminders-toggle"
-                                    className="h-4 w-4 rounded border-border bg-elevated text-accent focus:ring-accent/40"
-                                />
-                            </label>
-                            <label className="block text-sm text-text-secondary">
-                                Remind me before bills are due
-                                <select
-                                    value={user?.notificationPreferences?.billReminderDaysBefore ?? 3}
-                                    onChange={(event) =>
-                                        void handleBillReminderDaysChange(Number(event.target.value))
-                                    }
-                                    disabled={
-                                        savingNotifications ||
-                                        !(user?.notificationPreferences?.billRemindersEnabled ?? true)
-                                    }
-                                    className="mt-2 w-full rounded-lg border border-border-subtle bg-bg-secondary px-3 py-2 text-sm text-text-primary focus:border-accent/40 focus:outline-none"
-                                >
-                                    <option value={0}>Same day</option>
-                                    <option value={1}>1 day</option>
-                                    <option value={3}>3 days</option>
-                                    <option value={7}>7 days</option>
-                                </select>
-                            </label>
+                            {caps.notifications && (
+                                <>
+                                    <label className="flex items-center justify-between gap-3 text-sm text-text-secondary">
+                                        <span>Bill due reminders</span>
+                                        <input
+                                            type="checkbox"
+                                            checked={user?.notificationPreferences?.billRemindersEnabled ?? true}
+                                            onChange={(event) =>
+                                                void handleBillRemindersToggle(event.target.checked)
+                                            }
+                                            disabled={savingNotifications}
+                                            aria-label="Bill due reminders"
+                                            data-testid="bill-reminders-toggle"
+                                            className="h-4 w-4 rounded border-border bg-elevated text-accent focus:ring-accent/40"
+                                        />
+                                    </label>
+                                    <label className="block text-sm text-text-secondary">
+                                        Remind me before bills are due
+                                        <select
+                                            value={user?.notificationPreferences?.billReminderDaysBefore ?? 3}
+                                            onChange={(event) =>
+                                                void handleBillReminderDaysChange(Number(event.target.value))
+                                            }
+                                            disabled={
+                                                savingNotifications ||
+                                                !(user?.notificationPreferences?.billRemindersEnabled ?? true)
+                                            }
+                                            className="mt-2 w-full rounded-lg border border-border-subtle bg-bg-secondary px-3 py-2 text-sm text-text-primary focus:border-accent/40 focus:outline-none"
+                                        >
+                                            <option value={0}>Same day</option>
+                                            <option value={1}>1 day</option>
+                                            <option value={3}>3 days</option>
+                                            <option value={7}>7 days</option>
+                                        </select>
+                                    </label>
+                                </>
+                            )}
                         </div>
                     </div>
 
                     <TransactionTemplatesSettings />
-                    <ExchangeRatesSettings />
+                    {caps.exchangeRates && <ExchangeRatesSettings />}
                     <BackupRestoreSettings />
                     {isStandaloneLocalEnabled() && <StandaloneDemoDataSettings />}
                     <DesktopUpdateSettings />
-                    {isLocalFirstEnabled() && <SyncSettings />}
+                    {caps.syncStatus && isLocalFirstEnabled() && <SyncSettings />}
                     {isLocalPinEnabled() && <PinSettings />}
+                    <AppModeSettings />
 
                     <div>
                         <p className="section-label mb-3">Account</p>
                         <div className="space-y-2">
-                            <Link
-                                to="/download"
-                                onClick={() => setSettingsOpen(false)}
-                                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-accent hover:bg-accent-subtle transition-colors"
-                            >
-                                <FiDownload size={18} />
-                                Get the desktop app
-                            </Link>
-                            <button
-                                type="button"
-                                onClick={handleReplayOnboarding}
-                                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-accent hover:bg-accent-subtle transition-colors"
-                            >
-                                <FiCompass size={18} />
-                                Replay onboarding tour
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => void handleLogoutAll()}
-                                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-warning hover:bg-warning/10 transition-colors"
-                            >
-                                <FiLogOut size={18} />
-                                Logout all devices
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => void handleLogout()}
-                                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-destructive hover:bg-destructive/10 transition-colors"
-                            >
-                                <FiLogOut size={18} />
-                                Logout
-                            </button>
+                            {caps.desktopDownloadCta && (
+                                <Link
+                                    to="/download"
+                                    onClick={() => setSettingsOpen(false)}
+                                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-accent hover:bg-accent-subtle transition-colors"
+                                >
+                                    <FiDownload size={18} />
+                                    Get the desktop app
+                                </Link>
+                            )}
+                            {caps.guidedOnboarding && (
+                                <button
+                                    type="button"
+                                    onClick={handleReplayOnboarding}
+                                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-accent hover:bg-accent-subtle transition-colors"
+                                >
+                                    <FiCompass size={18} />
+                                    Replay onboarding tour
+                                </button>
+                            )}
+                            {caps.accountSession && (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleLogoutAll()}
+                                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-warning hover:bg-warning/10 transition-colors"
+                                    >
+                                        <FiLogOut size={18} />
+                                        Logout all devices
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => void handleLogout()}
+                                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-text-muted hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                    >
+                                        <FiLogOut size={18} />
+                                        Logout
+                                    </button>
+                                </>
+                            )}
                         </div>
                     </div>
 
                     <PrivacyDataSettings />
 
-                    <DeleteAccountSettings />
+                    {caps.accountDeletion && <DeleteAccountSettings />}
                 </div>
             </Modal>
 
@@ -540,7 +556,7 @@ const DashboardLayout: React.FC = () => {
                 onCancel={() => setSignOutDialogOpen(false)}
             />
 
-            <OnboardingWizard ref={onboardingRef} />
+            {caps.guidedOnboarding && <OnboardingWizard ref={onboardingRef} />}
             <PinSetupPrompt />
         </div>
     )

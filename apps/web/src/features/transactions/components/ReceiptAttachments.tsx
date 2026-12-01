@@ -28,6 +28,7 @@ import {
 import { getApiErrorMessage } from '@lib/apiError'
 import { useOnlineStatus } from '@platform/offline/useOnlineStatus'
 import { isTauriRuntime } from '@lib/isTauri'
+import { isLocalOnlyMode } from '@lib/appMode'
 import ReceiptViewerModal from './ReceiptViewerModal'
 
 interface ReceiptAttachmentsProps {
@@ -240,6 +241,7 @@ const ReceiptAttachments = ({
     const [db, setDb] = useState<LocalDb | null>(null)
     const [queuedUploads, setQueuedUploads] = useState<ReceiptUploadEntry[]>([])
     const online = useOnlineStatus()
+    const localOnly = isLocalOnlyMode()
     const uploadDisabled = disabled || !online
     const rejectionToastedRef = useRef<Set<string>>(new Set())
 
@@ -329,9 +331,9 @@ const ReceiptAttachments = ({
     // component is mounted online, and again the moment connectivity returns. `flushReceiptUploads`
     // itself is a no-op while offline.
     useEffect(() => {
-        if (!db || !online) return
+        if (!db || !online || localOnly) return
         void flushReceiptUploads(db)
-    }, [db, online])
+    }, [db, online, localOnly])
 
     const queueFilesOffline = async (files: File[]) => {
         if (!transactionId) return
@@ -357,9 +359,13 @@ const ReceiptAttachments = ({
         }
 
         toast.success(
-            files.length === 1
-                ? 'Receipt saved - it will upload once you are back online'
-                : 'Receipts saved - they will upload once you are back online'
+            localOnly
+                ? files.length === 1
+                    ? 'Receipt saved on this device'
+                    : 'Receipts saved on this device'
+                : files.length === 1
+                  ? 'Receipt saved - it will upload once you are back online'
+                  : 'Receipts saved - they will upload once you are back online'
         )
         await refreshQueuedUploads()
     }
@@ -382,7 +388,7 @@ const ReceiptAttachments = ({
             return
         }
 
-        if (!online) {
+        if (!online || localOnly) {
             try {
                 await queueFilesOffline(selected)
             } catch (err) {
@@ -425,7 +431,9 @@ const ReceiptAttachments = ({
 
         setUploading(true)
         try {
-            await detachReceiptFromTransaction(transactionId, receiptId)
+            if (!localOnly) {
+                await detachReceiptFromTransaction(transactionId, receiptId)
+            }
             onChange(receipts.filter((receipt) => receipt._id !== receiptId))
             // Issue #25: mirror the detach into the local link table (a tombstone), best-effort.
             try {
@@ -450,7 +458,9 @@ const ReceiptAttachments = ({
         if (uploadDisabled) return
         setUploading(true)
         try {
-            await deleteReceipt(receiptId)
+            if (!localOnly) {
+                await deleteReceipt(receiptId)
+            }
             onChange(receipts.filter((receipt) => receipt._id !== receiptId))
             // Issue #25: drop the orphan's metadata locally too (the server tombstoned the row).
             try {
@@ -506,6 +516,12 @@ const ReceiptAttachments = ({
             {!disabled && !online && (
                 <p className="text-xs text-warning">
                     Offline - new receipts will be saved locally and uploaded once you're back online.
+                </p>
+            )}
+
+            {!disabled && localOnly && (
+                <p className="text-xs text-text-muted">
+                    Receipts are saved on this device. They upload after you sign in to sync.
                 </p>
             )}
 

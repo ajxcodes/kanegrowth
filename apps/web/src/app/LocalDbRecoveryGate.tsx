@@ -4,6 +4,7 @@ import { getLocalDbDamageReason, getLocalDbHealth, markLocalDbHealthy, subscribe
 import { rebuildLocalDb, retryLocalDbOpen } from '@platform/db/bootstrapLocalDb'
 import { provisionLocalDb } from '@platform/db/provisionLocalDb'
 import { hasAnyPinMaterial, purgeLocalPinKeys } from '@platform/offline/pinStorage'
+import { isLocalOnlyMode } from '@lib/appMode'
 import { useUser } from './providers/useUser'
 
 type Phase = 'idle' | 'rebuilding' | 'error'
@@ -35,6 +36,7 @@ const LocalDbRecoveryGate: React.FC<{ children: React.ReactNode }> = ({ children
 
   const damageReason = getLocalDbDamageReason()
   const keychainBlocked = isKeychainBlocked(damageReason)
+  const localOnly = isLocalOnlyMode()
 
   const handleRetryOpen = useCallback(async () => {
     setPhase('rebuilding')
@@ -57,8 +59,10 @@ const LocalDbRecoveryGate: React.FC<{ children: React.ReactNode }> = ({ children
       setStep('Clearing the damaged local store…')
       await rebuildLocalDb()
 
-      setStep('Downloading your data…')
-      await provisionLocalDb(user?._id)
+      if (!localOnly) {
+        setStep('Downloading your data…')
+        await provisionLocalDb(user?._id)
+      }
 
       if (hadPin) {
         purgeLocalPinKeys()
@@ -66,15 +70,17 @@ const LocalDbRecoveryGate: React.FC<{ children: React.ReactNode }> = ({ children
 
       markLocalDbHealthy()
       toast.success(
-        hadPin
-          ? 'Local data rebuilt from your account. The local PIN on this device was also removed.'
-          : 'Local data rebuilt from your account.'
+        localOnly
+          ? 'Local data rebuilt. Restore a JSON backup to bring your records back.'
+          : hadPin
+            ? 'Local data rebuilt from your account. The local PIN on this device was also removed.'
+            : 'Local data rebuilt from your account.'
       )
     } catch (error) {
       console.error('Local data rebuild failed', error)
       setPhase('error')
     }
-  }, [user?._id])
+  }, [localOnly, user?._id])
 
   if (health === 'ok') {
     return <>{children}</>
@@ -96,8 +102,9 @@ const LocalDbRecoveryGate: React.FC<{ children: React.ReactNode }> = ({ children
             </p>
           ) : (
             <p className="text-sm text-text-muted mt-1">
-              The copy of your data stored on this device couldn&apos;t be opened and needs to be rebuilt. Your data
-              is safe — it&apos;s stored on your KaneGrowth account. Rebuilding re-downloads it here.
+              {localOnly
+                ? 'The copy of your household data stored on this device couldn’t be opened and needs to be rebuilt. Rebuilding recreates an empty local store - you can restore a JSON backup from Settings → Backup & Restore afterwards.'
+                : 'The copy of your data stored on this device couldn’t be opened and needs to be rebuilt. Your data is safe — it’s stored on your KaneGrowth account. Rebuilding re-downloads it here.'}
             </p>
           )}
         </div>
@@ -110,7 +117,9 @@ const LocalDbRecoveryGate: React.FC<{ children: React.ReactNode }> = ({ children
           <>
             {!keychainBlocked && (
               <p className="text-xs text-text-muted">
-                Any changes you made offline that haven&apos;t synced yet can&apos;t be recovered and will be lost.
+                {localOnly
+                  ? 'Any changes not included in a backup can’t be recovered and will be lost.'
+                  : 'Any changes you made offline that haven’t synced yet can’t be recovered and will be lost.'}
               </p>
             )}
 

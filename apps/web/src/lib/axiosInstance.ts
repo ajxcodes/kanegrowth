@@ -1,5 +1,6 @@
-import axios, { AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios'
+import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios'
 import { BASE_URL } from './apiPaths'
+import { isLocalOnlyMode } from './appMode'
 import { TOKEN_REVOKED_EVENT } from './tokenRevokedFlow'
 import { getAccessToken, setAccessToken } from './tokenStore'
 import { storeOfflineGrant } from './offlineGrant'
@@ -75,6 +76,20 @@ const notifySessionExpired = (): void => {
 
 client.interceptors.request.use(
     (config) => {
+        // Issue #41 §2.4: the transport-level backstop for local-only mode. A request-interceptor
+        // rejection never reaches the adapter (no socket) and never reaches the 401/refresh
+        // response interceptor, so a missed call site cannot produce an API request or a
+        // session-expired event. `ERR_LOCAL_ONLY_MODE` is the machine-readable marker tests assert.
+        if (isLocalOnlyMode()) {
+            return Promise.reject(
+                new AxiosError(
+                    'Cloud requests are disabled in local-only mode',
+                    'ERR_LOCAL_ONLY_MODE',
+                    config
+                )
+            )
+        }
+
         if (typeof navigator !== 'undefined' && !navigator.onLine && isWorkspaceScopedWrite(config)) {
             return Promise.reject(new Error('Workspace changes require an internet connection - you are offline.'))
         }
