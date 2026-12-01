@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
     fetchLiveReleaseManifest,
@@ -6,6 +9,11 @@ import {
     parseDownloadManifestWire,
     type DownloadManifestWire,
 } from '../releaseManifest'
+
+const testDir = dirname(fileURLToPath(import.meta.url))
+const tauriConfig = JSON.parse(
+    fs.readFileSync(resolve(testDir, '../../../../src-tauri/tauri.conf.json'), 'utf8')
+) as { version: string }
 
 const wire = (overrides: Partial<DownloadManifestWire> = {}): DownloadManifestWire => ({
     version: '1.2.0',
@@ -164,5 +172,26 @@ describe('getReleaseManifest (built-in fallback)', () => {
         const manifest = getReleaseManifest()
         expect(manifest.platforms).toHaveLength(3)
         expect(manifest.platforms.every((p) => p.systemRequirements.length > 0)).toBe(true)
+    })
+
+    it('the built-in fallback contains no upstream spndr asset URLs', () => {
+        expect(JSON.stringify(getReleaseManifest())).not.toMatch(/spndr/i)
+    })
+
+    it('the built-in fallback is unavailable until a KaneGrowth release is published', () => {
+        const manifest = getReleaseManifest()
+
+        expect(manifest.available).toBe(false)
+        expect(manifest.releaseNotesUrl).toBe('https://github.com/ajxcodes/kanegrowth/releases')
+        for (const platform of manifest.platforms) {
+            expect(platform.primary.url).toBeNull()
+            expect(platform.primary.sha256).toBeNull()
+            expect(platform.primary.sizeBytes).toBeNull()
+            expect(platform.alternates).toEqual([])
+        }
+    })
+
+    it('the built-in fallback version matches the Tauri bundle version', () => {
+        expect(getReleaseManifest().version).toBe(tauriConfig.version)
     })
 })

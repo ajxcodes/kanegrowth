@@ -43,6 +43,8 @@ interface TauriConfig {
 
 const readTauriConfig = (): TauriConfig => JSON.parse(fs.readFileSync(TAURI_CONF_PATH, 'utf8'))
 
+const readReleaseWorkflow = (): string => fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8')
+
 describe('Desktop signing verification (D1, SEC-05)', () => {
     it('the updater public key is not the committed placeholder', () => {
         const config = readTauriConfig()
@@ -79,5 +81,54 @@ describe('Desktop signing verification (D1, SEC-05)', () => {
         const contents = fs.readFileSync(RELEASE_WORKFLOW_PATH, 'utf8')
         expect(contents).toMatch(/sha256/i)
         expect(contents).toMatch(/latest\.json/)
+    })
+})
+
+describe('Release workflow signing', () => {
+    it('the release workflow supplies a Developer ID identity and notarization credentials', () => {
+        const workflow = readReleaseWorkflow()
+        for (const key of [
+            'APPLE_SIGNING_IDENTITY',
+            'APPLE_CERTIFICATE',
+            'APPLE_CERTIFICATE_PASSWORD',
+            'APPLE_ID',
+            'APPLE_PASSWORD',
+            'APPLE_TEAM_ID',
+        ]) {
+            expect(workflow).toContain(key)
+        }
+    })
+
+    it('the release workflow imports the Windows signing certificate from secrets', () => {
+        const workflow = readReleaseWorkflow()
+        for (const key of [
+            'WINDOWS_CERTIFICATE',
+            'WINDOWS_CERTIFICATE_PASSWORD',
+            'WINDOWS_CERTIFICATE_THUMBPRINT',
+            'Import-PfxCertificate',
+        ]) {
+            expect(workflow).toContain(key)
+        }
+    })
+
+    it('the release workflow publishes a signing-status asset that explains unsigned fallbacks', () => {
+        const workflow = readReleaseWorkflow()
+        expect(workflow).toContain('SIGNING-STATUS.txt')
+        expect(workflow).toMatch(/macos=unsigned reason=/)
+        expect(workflow).toMatch(/windows=unsigned reason=/)
+        expect(workflow).toMatch(/updater=unsigned reason=/)
+    })
+
+    it('ad-hoc signing alone does not satisfy the macOS release assertion', () => {
+        // The committed config keeps `signingIdentity: "-"` for local builds, which is truthy but
+        // is not a Developer ID certificate and is never notarized. The release therefore has to
+        // prove workflow-level signing material exists independently of that config value.
+        expect(readTauriConfig().bundle?.macOS?.signingIdentity).toBe('-')
+        const workflow = readReleaseWorkflow()
+        expect(workflow).toContain('APPLE_SIGNING_IDENTITY')
+        expect(workflow).toContain('APPLE_CERTIFICATE')
+        expect(workflow).toContain('APPLE_ID')
+        expect(workflow).toContain('APPLE_PASSWORD')
+        expect(workflow).toContain('APPLE_TEAM_ID')
     })
 })

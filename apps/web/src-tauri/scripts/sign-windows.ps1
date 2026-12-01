@@ -5,7 +5,7 @@
 # The actual certificate is never committed - .github/workflows/release.yml imports it from
 # the WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD secrets into the current user's
 # certificate store and exports its thumbprint as WINDOWS_CERTIFICATE_THUMBPRINT before the
-# build step runs. See docs/developers/guides/desktop-app.md for the full release-signing setup.
+# build step runs. See docs/desktop/release-signing.md for the full release-signing setup.
 
 param(
     [Parameter(Mandatory = $true, Position = 0)]
@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # No certificate configured: ship this build unsigned rather than failing the release.
-# Accepted risk for a portfolio/personal deployment (TODO.md D1, docs/desktop/download.md) -
+# Accepted risk for a portfolio/personal deployment (TODO.md D1, docs/desktop/release-signing.md) -
 # add the WINDOWS_CERTIFICATE / WINDOWS_CERTIFICATE_PASSWORD secrets to sign for real.
 if (-not $env:WINDOWS_CERTIFICATE_THUMBPRINT) {
     Write-Warning 'sign-windows.ps1: WINDOWS_CERTIFICATE_THUMBPRINT is not set - leaving this build unsigned.'

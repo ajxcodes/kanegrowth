@@ -1,4 +1,4 @@
-name: Desktop Release (Manual)
+name: Desktop Release
 
 on:
   workflow_dispatch:
@@ -7,39 +7,350 @@ on:
         description: 'Release tag (e.g. v0.1.0)'
         required: true
         type: string
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
-  checksums:
-    name: Verify Bundle & Generate SHA256 Checksums
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      macos_signed: ${{ steps.signing.outputs.macos_signed }}
+      windows_signed: ${{ steps.signing.outputs.windows_signed }}
+      updater_signed: ${{ steps.signing.outputs.updater_signed }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Validate the tag matches the bundled version
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./apps/web/src-tauri/tauri.conf.json').version")"
+          if [ "$RELEASE_TAG" != "v$VERSION" ]; then
+            echo "::error::tag $RELEASE_TAG does not match bundled version v$VERSION"
+            exit 1
+          fi
+
+      - name: Detect signing credentials
+        id: signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] \
+            && [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ] \
+            && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "macos_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$WINDOWS_CERTIFICATE" ] && [ -n "$WINDOWS_CERTIFICATE_PASSWORD" ]; then
+            echo "windows_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "windows_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "updater_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updater_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or reuse the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --json isDraft -q .isDraft >/dev/null 2>&1; then
+            DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft)"
+            if [ "$DRAFT" != "true" ]; then
+              echo "::error::release $RELEASE_TAG is already published; publish a new tag instead"
+              exit 1
+            fi
+          else
+            gh release create "$RELEASE_TAG" \
+              --draft \
+              --verify-tag \
+              --title "KaneGrowth $RELEASE_TAG" \
+              --notes "KaneGrowth desktop release $RELEASE_TAG"
+          fi
+          RELEASE_ID="$(gh release view "$RELEASE_TAG" --json databaseId -q .databaseId)"
+          echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux installers
+            os: ubuntu-22.04
+            args: --bundles deb,rpm,appimage
+            rust_targets: ''
+          - name: macOS Apple Silicon
+            os: macos-14
+            args: --target aarch64-apple-darwin --bundles dmg
+            rust_targets: aarch64-apple-darwin x86_64-apple-darwin
+          - name: macOS Intel
+            os: macos-14
+            args: --target x86_64-apple-darwin --bundles dmg
+            rust_targets: aarch64-apple-darwin x86_64-apple-darwin
+          - name: Windows installers
+            os: windows-latest
+            args: --bundles msi,nsis
+            rust_targets: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Import Windows code-signing certificate
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_signed == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build and upload installers
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ needs.prepare.outputs.macos_signed == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ needs.prepare.outputs.updater_signed == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ needs.prepare.outputs.updater_signed == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        with:
+          projectPath: apps/web
+          tagName: ${{ env.RELEASE_TAG }}
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseDraft: true
+          uploadUpdaterJson: false
+          updaterJsonPreferNsis: true
+          uploadUpdaterSignatures: true
+          args: ${{ matrix.args }} ${{ needs.prepare.outputs.updater_signed != 'true' && '--config src-tauri/tauri.unsigned.conf.json' || '' }}
+
+  publish:
+    name: Publish verified release
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout the release tag
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Build standalone frontend bundle
-        run: |
-          npm --prefix apps/web ci
-          npm run build
-
-      - name: Generate SHA256SUMS and updater latest.json manifest
+      - name: Download the draft release assets
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p release-artifacts
-          tar -czf "release-artifacts/kanegrowth-web-${RELEASE_TAG}.tar.gz" -C dist/frontend .
-          (cd release-artifacts && sha256sum -- * > SHA256SUMS.txt)
-          cat <<EOF > release-artifacts/latest.json
-          {
-            "version": "${RELEASE_TAG#v}",
-            "notes": "KaneGrowth release ${RELEASE_TAG}",
-            "platforms": {}
-          }
-          EOF
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/release-assets"
+          mkdir -p "$ASSETS"
+          gh release download "$RELEASE_TAG" --dir "$ASSETS"
+          rm -f "$ASSETS/SHA256SUMS.txt" "$ASSETS/latest.json" "$ASSETS/SIGNING-STATUS.txt"
+
+      - name: Write SIGNING-STATUS.txt
+        env:
+          MACOS_SIGNED: ${{ needs.prepare.outputs.macos_signed }}
+          WINDOWS_SIGNED: ${{ needs.prepare.outputs.windows_signed }}
+          UPDATER_SIGNED: ${{ needs.prepare.outputs.updater_signed }}
+        run: |
+          set -euo pipefail
+          STATUS="$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt"
+          if [ "$MACOS_SIGNED" = "true" ]; then
+            echo "macos=signed" >> "$STATUS"
+          else
+            echo "macos=unsigned reason=APPLE_CERTIFICATE, APPLE_SIGNING_IDENTITY and notarization secrets are not configured" >> "$STATUS"
+          fi
+          if [ "$WINDOWS_SIGNED" = "true" ]; then
+            echo "windows=signed" >> "$STATUS"
+          else
+            echo "windows=unsigned reason=WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD are not configured" >> "$STATUS"
+          fi
+          if [ "$UPDATER_SIGNED" = "true" ]; then
+            echo "updater=signed" >> "$STATUS"
+          else
+            echo "updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled" >> "$STATUS"
+          fi
+
+      - name: Build latest.json
+        if: needs.prepare.outputs.updater_signed == 'true'
+        run: |
+          set -euo pipefail
+          node apps/web/src-tauri/scripts/build-latest-json.mjs \
+            --assets-dir "$RUNNER_TEMP/release-assets" \
+            --tag "$RELEASE_TAG" \
+            --notes "KaneGrowth $RELEASE_TAG" \
+            --out "$RUNNER_TEMP/release-assets/latest.json"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          node apps/web/src-tauri/scripts/generate-checksums.mjs \
+            --from-dir "$RUNNER_TEMP/release-assets" \
+            --out "$RUNNER_TEMP/release-assets/SHA256SUMS.txt"
+
+      - name: Verify release assets
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.prepare.outputs.updater_signed }}" = "true" ]; then
+            node apps/web/src-tauri/scripts/verify-release.mjs \
+              --assets-dir "$RUNNER_TEMP/release-assets" \
+              --tag "$RELEASE_TAG" \
+              --latest "$RUNNER_TEMP/release-assets/latest.json" \
+              --checksums "$RUNNER_TEMP/release-assets/SHA256SUMS.txt" \
+              --status "$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt" \
+              --expect-updaters
+          else
+            node apps/web/src-tauri/scripts/verify-release.mjs \
+              --assets-dir "$RUNNER_TEMP/release-assets" \
+              --tag "$RELEASE_TAG" \
+              --checksums "$RUNNER_TEMP/release-assets/SHA256SUMS.txt" \
+              --status "$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt"
+          fi
+
+      - name: Upload the generated manifests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/release-assets"
+          FILES=("$ASSETS/SHA256SUMS.txt" "$ASSETS/SIGNING-STATUS.txt")
+          if [ -f "$ASSETS/latest.json" ]; then
+            FILES+=("$ASSETS/latest.json")
+          fi
+          gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --latest
+
+  smoke-linux:
+    name: Debian install and upgrade smoke check
+    needs: publish
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Download the current .deb
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smoke/current"
+          gh release download "$RELEASE_TAG" --pattern '*.deb' --dir "$RUNNER_TEMP/smoke/current"
+
+      - name: Install the previous release, then upgrade in place
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-0 \
+            libayatana-appindicator3-1
+          SMOKE="$RUNNER_TEMP/smoke"
+          PREV_TAG="$(gh release list --exclude-drafts --limit 20 --json tagName \
+            -q '[.[] | select(.tagName != "'"$RELEASE_TAG"'")][0].tagName // ""')"
+          if [ -n "$PREV_TAG" ]; then
+            mkdir -p "$SMOKE/previous"
+            gh release download "$PREV_TAG" --pattern '*.deb' --dir "$SMOKE/previous"
+            sudo apt-get install -y "$SMOKE"/previous/*.deb
+            previous="$(dpkg-query -W -f='${Version}' "$(dpkg-deb -f "$SMOKE"/previous/*.deb Package)")"
+          else
+            previous="0"
+          fi
+          sudo apt-get install -y "$SMOKE"/current/*.deb
+          package="$(dpkg-deb -f "$SMOKE"/current/*.deb Package)"
+          current="$(dpkg-query -W -f='${Version}' "$package")"
+          dpkg -s "$package" >/dev/null
+          test -n "$(dpkg -L "$package" | grep '/bin/')"
+          dpkg --compare-versions "$current" gt "$previous" || test "$previous" = "0"
+          echo "$package upgraded $previous -> $current"
+
+      - name: Extract the AppImage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/smoke/appimage"
+          gh release download "$RELEASE_TAG" --pattern '*.AppImage' --dir "$RUNNER_TEMP/smoke/appimage"
+          cd "$RUNNER_TEMP/smoke/appimage"
+          chmod +x ./*.AppImage
+          ./*.AppImage --appimage-extract
+          test -f squashfs-root/AppRun
