@@ -26,10 +26,36 @@ const DB_KEY_ACCOUNT: &str = "local-db-key";
 /// this to choose a non-destructive retry over a destructive rebuild.
 pub const KEYCHAIN_UNAVAILABLE: &str = "KEYCHAIN_UNAVAILABLE";
 
+/// Error tag used when an encrypted store exists but the OS credential store has no usable key for
+/// it. The frontend must NOT rebuild in that case (that would destroy every page of data): it
+/// offers recovery-code entry instead. Issue #43 / AC1.
+pub const DB_KEY_MISSING: &str = "DB_KEY_MISSING";
+
 /// A SQLCipher raw page key: 32 bytes as 64 lowercase hex characters. In this form SQLCipher's
 /// `PRAGMA key = "x'<hex>'"` uses the bytes directly and skips its own KDF.
 pub fn is_valid_key_hex(candidate: &str) -> bool {
     candidate.len() == 64 && candidate.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Injection seam for recovery (issue #43). The real implementation is the OS keychain; tests use
+/// an in-memory fake so recovery-code verification and the missing-key path can be exercised
+/// without touching the developer's credential store.
+pub(crate) trait DbKeyStore {
+    fn read(&self) -> Result<Option<String>, String>;
+    fn write(&self, key_hex: &str) -> Result<(), String>;
+}
+
+/// The production [`DbKeyStore`] backed by `com.kanegrowth.app / local-db-key`.
+pub(crate) struct KeyringDbKeyStore;
+
+impl DbKeyStore for KeyringDbKeyStore {
+    fn read(&self) -> Result<Option<String>, String> {
+        read_db_key()
+    }
+
+    fn write(&self, key_hex: &str) -> Result<(), String> {
+        store_db_key(key_hex)
+    }
 }
 
 fn db_key_entry() -> Result<Entry, String> {
@@ -41,6 +67,38 @@ fn generate_key_hex() -> Result<String, String> {
     getrandom::getrandom(&mut raw)
         .map_err(|e| format!("could not generate a database key: {e}"))?;
     Ok(raw.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Reads this device's SQLCipher key without ever generating one.
+///
+/// - `Ok(None)` when there is no entry at all → `db_open` turns that into `DB_KEY_MISSING` for an
+///   existing encrypted file, or creates a key for an absent/plaintext one.
+/// - a `DB_KEY_MISSING`-tagged error when the entry exists but is unusable. The caller must offer
+///   recovery rather than a destructive rebuild.
+/// - a `KEYCHAIN_UNAVAILABLE`-tagged error when the store itself cannot be reached.
+pub fn read_db_key() -> Result<Option<String>, String> {
+    let entry = db_key_entry()?;
+    match entry.get_password() {
+        Ok(existing) if is_valid_key_hex(&existing) => Ok(Some(existing)),
+        Ok(_) => Err(format!(
+            "{DB_KEY_MISSING}: the local database key stored in the OS keychain is malformed; \
+             restore it with your recovery code"
+        )),
+        Err(KeyringError::NoEntry) => Ok(None),
+        Err(e) => Err(format!("{KEYCHAIN_UNAVAILABLE}: {e}")),
+    }
+}
+
+/// Writes an existing (recovered) SQLCipher key back to the OS keychain. Never generates one.
+pub fn store_db_key(key_hex: &str) -> Result<(), String> {
+    if !is_valid_key_hex(key_hex) {
+        return Err(format!(
+            "{DB_KEY_MISSING}: refusing to store a malformed local database key"
+        ));
+    }
+    db_key_entry()?
+        .set_password(key_hex)
+        .map_err(|e| format!("{KEYCHAIN_UNAVAILABLE}: {e}"))
 }
 
 /// Returns this device's SQLCipher key as 64 hex chars, generating and persisting one on first

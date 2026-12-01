@@ -18,7 +18,9 @@ import LoadingState from '@ui/LoadingState'
 import Landing from '@features/landing/LandingPage'
 import DesktopWelcomePage from '@features/app-mode/DesktopWelcomePage'
 import { POST_MODE_PATH_KEY } from '@features/app-mode/appModeActions'
-import PinGate from '@platform/offline/PinGate'
+import AppLockGate from '@platform/security/AppLockGate'
+import EncryptedBackupSettings from '@features/settings/components/EncryptedBackupSettings'
+import { LOCAL_WORKSPACE_ID } from '@lib/localProfile'
 import LocalDbRecoveryGate from './LocalDbRecoveryGate'
 import LegalGate from '@features/legal/components/LegalGate'
 import UpdatePrompt from '@platform/pwa/UpdatePrompt'
@@ -93,13 +95,22 @@ export const AppRoutes = () => {
                 element={
                     <ProtectedRoute>
                         <LocalDbRecoveryGate>
-                            <PinGate>
+                            <AppLockGate
+                                setupRestoreSlot={
+                                    <EncryptedBackupSettings
+                                        restoreOnly
+                                        resolveTargetWorkspaceId={(payload) =>
+                                            payload.scope.workspaceId ? LOCAL_WORKSPACE_ID : null
+                                        }
+                                    />
+                                }
+                            >
                                 <LegalGate>
                                     <WorkspaceProvider>
                                         <DashboardLayout />
                                     </WorkspaceProvider>
                                 </LegalGate>
-                            </PinGate>
+                            </AppLockGate>
                         </LocalDbRecoveryGate>
                     </ProtectedRoute>
                 }

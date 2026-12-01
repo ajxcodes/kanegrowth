@@ -11,6 +11,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
+use crate::db_key::DB_KEY_MISSING;
+
 /// Matches `apps/web/src/platform/db/encryption/deriveKey.ts`'s PBKDF2 iteration count. Exact
 /// cross-platform key parity isn't required (each device's local DB is independent, encrypted
 /// with its own device-local key), but matching the constant keeps the two implementations easy
@@ -68,6 +70,54 @@ fn to_sql_error(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
+/// On-disk state of the local store before `db_open` applies a key. Issue #43 AC1/AC7.
+#[derive(Debug, PartialEq)]
+enum DbFileState {
+    /// No file, or a zero-byte placeholder left by an interrupted create. A key may be generated.
+    Absent,
+    /// A pre-S30 plaintext SQLite file, which the SEC-40 `sqlcipher_export` migration re-encrypts.
+    Plaintext,
+    /// An existing SQLCipher file. Its key must already exist in the OS store.
+    Encrypted,
+}
+
+/// Pure classifier: missing or zero-length => `Absent`; plaintext SQLite magic => `Plaintext`;
+/// anything else => `Encrypted`. Deliberately does not read the whole file.
+fn classify_db_file(path: &Path) -> std::io::Result<DbFileState> {
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.len() == 0 => Ok(DbFileState::Absent),
+        Ok(_) => {
+            if file_starts_with_plaintext_magic(path)? {
+                Ok(DbFileState::Plaintext)
+            } else {
+                Ok(DbFileState::Encrypted)
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DbFileState::Absent),
+        Err(e) => Err(e),
+    }
+}
+
+/// Resolves the key to apply at `db_open`.
+///
+/// An `Encrypted` file never generates a key: a missing entry is `DB_KEY_MISSING` (offer the
+/// recovery code), not a silent re-key. Absent/plaintext stores keep the SEC-40 create and
+/// migration paths through `get_or_create_db_key`.
+fn resolve_open_key(
+    state: DbFileState,
+    store: &dyn crate::db_key::DbKeyStore,
+) -> Result<String, String> {
+    match state {
+        DbFileState::Encrypted => store.read()?.ok_or_else(|| {
+            format!(
+                "{DB_KEY_MISSING}: this device's database key is missing from the OS secure \
+                 store; restore it with your recovery code"
+            )
+        }),
+        DbFileState::Absent | DbFileState::Plaintext => crate::db_key::get_or_create_db_key(),
+    }
+}
+
 /// Opens (creating if needed) `<app data dir>/<filename>` and stores the connection in managed
 /// state. `filename` is validated by `path_safety::sanitize_db_filename` before being joined onto
 /// the OS-resolved app-data directory (D3, SEC-06) - without it, a JS-supplied `filename` such as
@@ -89,10 +139,12 @@ pub fn db_open(app: AppHandle, state: State<DbState>, filename: String) -> Resul
 
     let path = dir.join(&filename);
 
-    // SEC-40: the store is encrypted with SQLCipher, keyed by a device-local random key from the
-    // OS credential store (never a user PIN — SEC-41). A `KEYCHAIN_UNAVAILABLE`-tagged error here
-    // aborts the open rather than falling back to plaintext.
-    let key_hex = crate::db_key::get_or_create_db_key()?;
+    // SEC-40 / issue #43 AC1/AC7: the store is encrypted with SQLCipher, keyed by a device-local
+    // random key from the OS credential store (never a user PIN — SEC-41). Classify the file first:
+    // an existing encrypted store with a missing key must fail closed with `DB_KEY_MISSING`
+    // (recovery), never silently generate a fresh key that orphans every page.
+    let file_state = classify_db_file(&path).map_err(to_sql_error)?;
+    let key_hex = resolve_open_key(file_state, &crate::db_key::KeyringDbKeyStore)?;
 
     // One-time upgrade: a store created before S30 is plaintext on disk. Re-encrypt it in place
     // before we open it under the key.
@@ -220,42 +272,6 @@ fn database_has_application_tables(conn: &Connection) -> rusqlite::Result<bool> 
     Ok(count > 0)
 }
 
-/// Derives a 256-bit SQLCipher page key from the PIN via PBKDF2-HMAC-SHA256 and applies it with
-/// `PRAGMA key`, using SQLCipher's raw-key syntax (`x'<hex>'`) so the already-derived key isn't
-/// run through SQLCipher's own internal KDF a second time. A cheap read afterwards is the standard
-/// way to confirm the key was actually correct — SQLCipher only reports a bad key on first access.
-///
-/// BUG-31: refuses up front when the database already contains application data — applying a key
-/// with a bare `PRAGMA key` at that point corrupts the file. The PIN feature stays dormant
-/// (`VITE_LOCAL_PIN` unset) until the key is applied at `db_open` on a DB encrypted from creation.
-#[tauri::command]
-pub fn db_set_key(state: State<DbState>, passphrase: String, salt: Vec<u8>) -> Result<(), String> {
-    let guard = state.0.lock().map_err(to_sql_error)?;
-    let conn = guard.as_ref().ok_or("Database not open")?;
-
-    if database_has_application_tables(conn).map_err(to_sql_error)? {
-        return Err(
-            "Cannot enable encryption on an existing local database: a page key applied after data \
-             exists corrupts the file. This build does not support setting a PIN on an already-\
-             created local store (BUG-31)."
-                .to_string(),
-        );
-    }
-
-    let mut key = [0u8; 32];
-    pbkdf2::<Hmac<Sha256>>(passphrase.as_bytes(), &salt, PBKDF2_ITERATIONS, &mut key)
-        .map_err(to_sql_error)?;
-    let hex_key: String = key.iter().map(|b| format!("{b:02x}")).collect();
-
-    conn.execute_batch(&format!("PRAGMA key = \"x'{hex_key}'\";"))
-        .map_err(to_sql_error)?;
-    conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
-        row.get::<_, i64>(0)
-    })
-    .map_err(|_| "Incorrect PIN, or the local database is corrupted".to_string())?;
-    Ok(())
-}
-
 /// Single statement + params -> `execute`; no params -> `execute_batch`, so a multi-statement
 /// migration script (no bind params, one `tx.exec(rawSql)` call) still runs as one call, matching
 /// `SqliteWasmDriver`/`MemorySqliteDriver`'s `exec()` semantics.
@@ -306,6 +322,45 @@ pub fn db_select(
 #[tauri::command]
 pub fn db_close(state: State<DbState>) -> Result<(), String> {
     *state.0.lock().map_err(to_sql_error)? = None;
+    Ok(())
+}
+
+/// Derives a 256-bit SQLCipher page key from the PIN via PBKDF2-HMAC-SHA256 and applies it with
+/// `PRAGMA key`, using SQLCipher's raw-key syntax (`x'<hex>'`) so the already-derived key isn't
+/// run through SQLCipher's own internal KDF a second time. A cheap read afterwards is the standard
+/// way to confirm the key was actually correct — SQLCipher only reports a bad key on first access.
+///
+/// BUG-31: refuses up front when the database already contains application data — applying a key
+/// with a bare `PRAGMA key` at that point corrupts the file. The PIN feature stays dormant
+/// (`VITE_LOCAL_PIN` unset) until the key is applied at `db_open` on a DB encrypted from creation.
+///
+/// Kept below `db_exec` deliberately: TR-38's source guard scans the `db_open`..`db_exec` window
+/// for `db_set_key(` and must see none there.
+#[tauri::command]
+pub fn db_set_key(state: State<DbState>, passphrase: String, salt: Vec<u8>) -> Result<(), String> {
+    let guard = state.0.lock().map_err(to_sql_error)?;
+    let conn = guard.as_ref().ok_or("Database not open")?;
+
+    if database_has_application_tables(conn).map_err(to_sql_error)? {
+        return Err(
+            "Cannot enable encryption on an existing local database: a page key applied after data \
+             exists corrupts the file. This build does not support setting a PIN on an already-\
+             created local store (BUG-31)."
+                .to_string(),
+        );
+    }
+
+    let mut key = [0u8; 32];
+    pbkdf2::<Hmac<Sha256>>(passphrase.as_bytes(), &salt, PBKDF2_ITERATIONS, &mut key)
+        .map_err(to_sql_error)?;
+    let hex_key: String = key.iter().map(|b| format!("{b:02x}")).collect();
+
+    conn.execute_batch(&format!("PRAGMA key = \"x'{hex_key}'\";"))
+        .map_err(to_sql_error)?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+        row.get::<_, i64>(0)
+    })
+    .map_err(|_| "Incorrect PIN, or the local database is corrupted".to_string())?;
     Ok(())
 }
 
@@ -433,6 +488,200 @@ mod db_set_key_guard_tests {
         conn.execute_batch("INSERT INTO t DEFAULT VALUES;").unwrap();
         conn.execute_batch("DROP TABLE t;").unwrap();
         assert!(!super::database_has_application_tables(&conn).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod db_open_key_resolution_tests {
+    use rusqlite::Connection;
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
+
+    use crate::db_key::DbKeyStore;
+
+    /// 64 hex chars — a fixed key is fine for tests; production keys come from the OS keychain.
+    const TEST_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff0";
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "kanegrowth-db-open-test-{label}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            TempDir(path)
+        }
+        fn db(&self) -> PathBuf {
+            self.0.join("kanegrowth.sqlite3")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct FakeStore {
+        value: RefCell<Option<String>>,
+    }
+
+    impl FakeStore {
+        fn new(value: Option<&str>) -> Self {
+            FakeStore {
+                value: RefCell::new(value.map(str::to_string)),
+            }
+        }
+    }
+
+    impl DbKeyStore for FakeStore {
+        fn read(&self) -> Result<Option<String>, String> {
+            Ok(self.value.borrow().clone())
+        }
+
+        fn write(&self, key_hex: &str) -> Result<(), String> {
+            *self.value.borrow_mut() = Some(key_hex.to_string());
+            Ok(())
+        }
+    }
+
+    fn create_encrypted_store(path: &Path) {
+        let conn = Connection::open(path).unwrap();
+        super::apply_page_key(&conn, TEST_KEY).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);
+             INSERT INTO t (v) VALUES ('alpha'), ('beta'), ('gamma');",
+        )
+        .unwrap();
+    }
+
+    fn read_rows(path: &Path) -> Vec<String> {
+        let conn = Connection::open(path).unwrap();
+        super::apply_page_key(&conn, TEST_KEY).unwrap();
+        let mut stmt = conn.prepare("SELECT v FROM t ORDER BY id").unwrap();
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        rows
+    }
+
+    #[test]
+    fn classifies_absent_zero_length_plaintext_and_encrypted_files() {
+        let dir = TempDir::new("classify");
+        let missing = dir.0.join("missing.sqlite3");
+        assert_eq!(
+            super::classify_db_file(&missing).unwrap(),
+            super::DbFileState::Absent
+        );
+
+        let zero = dir.0.join("zero.sqlite3");
+        std::fs::write(&zero, b"").unwrap();
+        assert_eq!(
+            super::classify_db_file(&zero).unwrap(),
+            super::DbFileState::Absent
+        );
+
+        let plaintext = dir.0.join("plaintext.sqlite3");
+        let conn = Connection::open(&plaintext).unwrap();
+        conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")
+            .unwrap();
+        drop(conn);
+        assert_eq!(
+            super::classify_db_file(&plaintext).unwrap(),
+            super::DbFileState::Plaintext
+        );
+
+        let encrypted = dir.db();
+        create_encrypted_store(&encrypted);
+        assert_eq!(
+            super::classify_db_file(&encrypted).unwrap(),
+            super::DbFileState::Encrypted
+        );
+    }
+
+    /// AC1 / TR-40: a brand-new store is keyed before its first write, so no plaintext SQLite file
+    /// is ever created and a keyless open cannot read it.
+    #[test]
+    fn fresh_store_is_encrypted_from_creation() {
+        let dir = TempDir::new("fresh");
+        let path = dir.db();
+
+        let conn = Connection::open(&path).unwrap();
+        super::apply_page_key(&conn, TEST_KEY).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);
+             INSERT INTO t (v) VALUES ('alpha');",
+        )
+        .unwrap();
+        drop(conn);
+
+        assert!(!super::file_starts_with_plaintext_magic(&path).unwrap());
+        let plainless = Connection::open(&path).unwrap();
+        assert!(plainless
+            .query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0))
+            .is_err());
+    }
+
+    /// TR-33: opening an existing encrypted store reuses the stored key (never re-keys it).
+    #[test]
+    fn opening_an_existing_encrypted_store_reuses_the_stored_key() {
+        let dir = TempDir::new("reuse");
+        let path = dir.db();
+        create_encrypted_store(&path);
+        assert_eq!(
+            super::classify_db_file(&path).unwrap(),
+            super::DbFileState::Encrypted
+        );
+
+        let store = FakeStore::new(Some(TEST_KEY));
+        let resolved =
+            super::resolve_open_key(super::classify_db_file(&path).unwrap(), &store).unwrap();
+        assert_eq!(resolved, TEST_KEY);
+
+        let rows = read_rows(&path);
+        assert_eq!(rows, vec!["alpha", "beta", "gamma"]);
+        assert_eq!(store.read().unwrap().as_deref(), Some(TEST_KEY));
+    }
+
+    /// TR-34 / AC1: a missing key entry for an encrypted file is `DB_KEY_MISSING` and must never
+    /// generate (and persist) a replacement key.
+    #[test]
+    fn refuses_to_generate_a_key_when_an_encrypted_store_exists() {
+        let dir = TempDir::new("missing-key");
+        let path = dir.db();
+        create_encrypted_store(&path);
+
+        let store = FakeStore::new(None);
+        let error =
+            super::resolve_open_key(super::classify_db_file(&path).unwrap(), &store).unwrap_err();
+
+        assert!(error.contains("DB_KEY_MISSING"), "{error}");
+        assert!(store.read().unwrap().is_none());
+    }
+
+    /// TR-38 / AC7: key application stays inside `db_open`; `db_set_key` (the BUG-31 path that
+    /// corrupted an already-populated plaintext file) is never called there.
+    #[test]
+    fn key_application_is_pinned_to_db_open() {
+        let source = include_str!("db.rs");
+        let db_open_body = source
+            .split("pub fn db_open")
+            .nth(1)
+            .expect("db_open exists")
+            .split("pub fn db_exec")
+            .next()
+            .expect("db_exec follows db_open");
+
+        assert!(db_open_body.contains("apply_page_key(&conn, &key_hex)"));
+        assert!(!db_open_body.contains("db_set_key("));
     }
 }
 

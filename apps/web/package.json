@@ -25,6 +25,7 @@
     "tauri:icon": "tauri icon public/icons/kanegrowth_logo_gold_green_transparent.png"
   },
   "dependencies": {
+    "@choochmeque/tauri-plugin-biometry-api": "0.2.8",
     "@sqlite.org/sqlite-wasm": "^3.53.0-build1",
     "@tailwindcss/vite": "^4.1.4",
     "@tauri-apps/api": "~2.12.5",

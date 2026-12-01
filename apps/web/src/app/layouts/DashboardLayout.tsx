@@ -52,6 +52,8 @@ import LoadingState from '@ui/LoadingState'
 import ProfileSettings from '@features/settings/components/ProfileSettings'
 import TransactionTemplatesSettings from '@features/settings/components/TransactionTemplatesSettings'
 import BackupRestoreSettings from '@features/settings/components/BackupRestoreSettings'
+import SecuritySettings from '@features/settings/components/SecuritySettings'
+import EncryptedBackupSettings from '@features/settings/components/EncryptedBackupSettings'
 import StandaloneDemoDataSettings from '@features/settings/components/StandaloneDemoDataSettings'
 import DeleteAccountSettings from '@features/settings/components/DeleteAccountSettings'
 import PrivacyDataSettings from '@features/settings/components/PrivacyDataSettings'
@@ -63,6 +65,7 @@ import AppModeSettings from '@features/app-mode/components/AppModeSettings'
 import { updateUserProfile } from '@features/settings/userPreferencesApi'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { isLocalPinEnabled } from '@lib/localPinFlag'
+import { isAppLockEnabled } from '@lib/appLockFlag'
 import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
 import { isLocalOnlyMode } from '@lib/appMode'
 import { isSyncEngineEnabled } from '@platform/sync/syncPolicy'
@@ -489,6 +492,8 @@ const DashboardLayout: React.FC = () => {
                     <TransactionTemplatesSettings />
                     {caps.exchangeRates && <ExchangeRatesSettings />}
                     <BackupRestoreSettings />
+                    {isAppLockEnabled() && isLocalOnlyMode() && <SecuritySettings />}
+                    {isLocalFirstEnabled() && <EncryptedBackupSettings />}
                     {isStandaloneLocalEnabled() && <StandaloneDemoDataSettings />}
                     <DesktopUpdateSettings />
                     {caps.syncStatus && isLocalFirstEnabled() && <SyncSettings />}

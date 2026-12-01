@@ -4,8 +4,10 @@ mod db;
 mod db_key;
 mod keychain;
 mod path_safety;
+mod recovery;
 
 use db::DbState;
+use tauri::Emitter;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -36,6 +38,10 @@ pub fn run() {
         // BUG-27: opens external URLs in the user's default browser (external `<a>` clicks
         // otherwise silently no-op inside the webview).
         .plugin(tauri_plugin_opener::init())
+        // Issue #43: OS biometrics / device credential (Touch ID, Windows Hello, Face ID, Android
+        // BiometricPrompt). Only `status`/`authenticate` permissions are granted in the capability
+        // file; the plugin's own storage commands are not.
+        .plugin(tauri_plugin_biometry::init())
         .manage(DbState::default())
         .invoke_handler(tauri::generate_handler![
             db::db_open,
@@ -52,6 +58,13 @@ pub fn run() {
             keychain::offline_grant_set,
             keychain::offline_grant_get,
             keychain::offline_grant_delete,
+            keychain::secure_store_set,
+            keychain::secure_store_get,
+            keychain::secure_store_delete,
+            recovery::recovery_create,
+            recovery::recovery_restore,
+            recovery::recovery_status,
+            recovery::recovery_clear,
             analytics_commands::analytics_get_cash_flow_sankey,
             analytics_commands::analytics_get_category_trends,
             analytics_commands::analytics_get_net_worth_projection,
@@ -60,6 +73,23 @@ pub fn run() {
             analytics_commands::analytics_save_view,
             analytics_commands::analytics_delete_view,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the KaneGrowth desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while running the KaneGrowth desktop application")
+        .run(|app, event| {
+            // Issue #43 AC3: lock on OS sleep/suspend. The webview's timers freeze while suspended,
+            // so the gate cannot rely on wall-clock alone. Tauri exposes `Suspended` as a window
+            // event on mobile only (see `WindowEvent`'s platform notes); desktop wake is covered by
+            // the frontend's wall-clock tick and visibility handling.
+            #[cfg(mobile)]
+            if let tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::Suspended,
+                ..
+            } = &event
+            {
+                let _ = app.emit("security://suspend", ());
+            }
+            if let tauri::RunEvent::Resumed = event {
+                let _ = app.emit("security://resume", ());
+            }
+        });
 }

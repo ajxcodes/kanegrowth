@@ -15,6 +15,8 @@ fn dialog_filter(filename: &str) -> Option<(&'static str, &'static str)> {
     let ext = filename.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
         "json" => Some(("JSON", "json")),
+        // Issue #43: passphrase-encrypted local backup envelope.
+        "kgbackup" => Some(("KaneGrowth encrypted backup", "kgbackup")),
         "csv" => Some(("CSV", "csv")),
         "pdf" => Some(("PDF", "pdf")),
         "xlsx" => Some(("Excel workbook", "xlsx")),
@@ -84,6 +86,10 @@ mod tests {
         assert_eq!(dialog_filter("report.CSV"), Some(("CSV", "csv")));
         assert_eq!(dialog_filter("report.Pdf"), Some(("PDF", "pdf")));
         assert_eq!(dialog_filter("backup.zip"), Some(("ZIP archive", "zip")));
+        assert_eq!(
+            dialog_filter("kanegrowth-backup-personal-2026-12-01.kgbackup"),
+            Some(("KaneGrowth encrypted backup", "kgbackup"))
+        );
     }
 
     #[test]

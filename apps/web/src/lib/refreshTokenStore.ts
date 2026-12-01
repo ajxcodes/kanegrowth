@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
-import { isTauriRuntime } from './isTauri'
+import { getSecureStore } from './secureStore'
 
 /**
  * Persistence for the desktop client's refresh token (SEC-11 / BUG-24).
@@ -7,10 +6,10 @@ import { isTauriRuntime } from './isTauri'
  * The packaged Tauri app runs at `tauri://localhost` / `http://tauri.localhost`, which is
  * cross-site to `api.kanegrowth.app`, so the `SameSite=Lax` refresh cookie is never sent back and
  * the cookie-only refresh path logs the user out at the access-token TTL. Instead the desktop
- * client receives the rotated refresh token in the auth response body and holds it here, in the
- * OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) via the Rust
- * `keychain_*` commands in `src-tauri/src/keychain.rs`. Those commands manage exactly one entry
- * and take no key argument (SEC-42), so this module names no key either.
+ * client receives the rotated refresh token in the auth response body and holds it in the OS
+ * keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service) through the fixed
+ * `keychain_*` Rust commands (SEC-42). Issue #43 routes this through the shared `SecureStore` port;
+ * on the web the port's fail-closed adapter throws and the fallback below turns that into null.
  *
  * On the web (non-Tauri) every function is a no-op / returns null: there the httpOnly cookie is
  * the carrier and JS must never hold the refresh token (SEC-18).
@@ -21,9 +20,8 @@ import { isTauriRuntime } from './isTauri'
  */
 
 export const getStoredRefreshToken = async (): Promise<string | null> => {
-    if (!isTauriRuntime()) return null
     try {
-        const value = await invoke<string | null>('keychain_get')
+        const value = await getSecureStore().get('refresh-token')
         return value && value.length > 0 ? value : null
     } catch (error) {
         console.error('[refreshTokenStore] keychain read failed:', error)
@@ -32,12 +30,11 @@ export const getStoredRefreshToken = async (): Promise<string | null> => {
 }
 
 export const storeRefreshToken = async (token: string | null | undefined): Promise<void> => {
-    if (!isTauriRuntime()) return
     try {
         if (token) {
-            await invoke('keychain_set', { value: token })
+            await getSecureStore().set('refresh-token', token)
         } else {
-            await invoke('keychain_delete')
+            await getSecureStore().delete('refresh-token')
         }
     } catch (error) {
         console.error('[refreshTokenStore] keychain write failed:', error)
@@ -45,9 +42,8 @@ export const storeRefreshToken = async (token: string | null | undefined): Promi
 }
 
 export const clearStoredRefreshToken = async (): Promise<void> => {
-    if (!isTauriRuntime()) return
     try {
-        await invoke('keychain_delete')
+        await getSecureStore().delete('refresh-token')
     } catch (error) {
         console.error('[refreshTokenStore] keychain clear failed:', error)
     }
