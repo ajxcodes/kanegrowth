@@ -18,11 +18,17 @@ import type { BackupEntityCounts, BackupRestorePreview, BackupRestoreResult } fr
 /**
  * Local (SQLite) port of `backend/utils/backupUtils.ts` for Sprint 13.10 - generates the exact same
  * `KaneGrowthBackupPayload` JSON shape as the server's `/backup/export` (`backend/utils/backupUtils.ts`) so a file exported on one device
- * (local or server) can be restored on the other. Only the syncable-entity tables are covered here;
- * `Receipt` records are never part of the local sync entity set (see `db/repositories/Repository.ts`'s
- * `SyncableTableName`), so `receipts` is always `[]` locally - binary receipts depend on the separate
- * receipt-blob-cache work (also Sprint 13.10, different surface). A locally-produced backup therefore
- * never round-trips receipt metadata, matching a JSON (non-ZIP) export from the server.
+ * (local or server) can be restored on the other.
+ *
+ * `receipts` is always `[]` here, and that is a product decision rather than a gap in local sync:
+ * receipt *metadata* has been part of the synced entity set since issue #25 (`receipts` /
+ * `transactionReceipts` in `db/repositories/Repository.ts`'s `SyncableTableName`, mirrored by
+ * `sync/entityMap.ts` and `sync/syncEngine.ts`), and receipt *blobs* never round-trip through any
+ * sync channel at all - bytes travel through `sync/receiptUploadQueue.ts` and are fetched lazily by
+ * `platform/db/receiptBlobCache.ts`. This local export deliberately mirrors the server's JSON
+ * (non-ZIP) export, which omits receipts and their binaries too; bundling them is the server's ZIP
+ * export, which has no local equivalent. A locally-produced backup therefore never carries receipt
+ * metadata or files.
  */
 
 export const BACKUP_VERSION = 1 as const
@@ -205,7 +211,8 @@ export const exportLocalBackup = async (db: LocalDb, scope: LocalBackupScope): P
     categorizationRules: categorizationRules.map(serializeLocalDoc),
     transactionTemplates: transactionTemplates.map(serializeLocalDoc),
     transactions: scopedTransactions.map(serializeLocalDoc),
-    // Receipt metadata/files are out of scope for the local store - see module header comment.
+    // Receipt metadata is a synced entity but is deliberately omitted from this JSON export to
+    // match the server's JSON (non-ZIP) export; blobs never round-trip either - see module header.
     receipts: [],
   }
 

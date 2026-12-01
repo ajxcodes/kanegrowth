@@ -17,9 +17,10 @@ export const LOCAL_BACKUP_ACCEPT = '.json,application/json'
 
 /**
  * Local-store equivalent of `utils/backupApi.ts`'s `validateBackupFile` - JSON only. There is no
- * client-side ZIP/archiver dependency and no local receipt store to bundle (see `domain/backup.ts`'s
- * header comment), so a `.zip` selected here can only be a server export with receipts attached;
- * that combination has to go through the server restore endpoint instead.
+ * client-side ZIP/archiver dependency and the local export deliberately bundles no receipt files
+ * (receipt metadata is synced separately; blobs never round-trip - see `domain/backup.ts`'s header
+ * comment), so a `.zip` selected here can only be a server export with receipts attached; that
+ * combination has to go through the server restore endpoint instead.
  */
 export const validateLocalBackupFile = (file: File): string | null => {
     const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? ''
