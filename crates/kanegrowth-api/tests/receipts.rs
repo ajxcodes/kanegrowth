@@ -2,7 +2,8 @@
 //!
 //! Every case drives a freshly spawned API server (see `common.rs`) with its own SQLite file and
 //! its own receipts directory, so the assertions can inspect the blob the server actually wrote.
-//! Ports 18180-18188 are reserved for this suite.
+//! Ports 18180-18192 are reserved for this suite (`PORT_BASE..=PORT_LAST` below). A case's port is
+//! derived from its position in `CASES`, so the header and the call sites cannot drift apart.
 
 mod common;
 use common::*;
@@ -10,6 +11,33 @@ use reqwest::blocking::{multipart, Client, Response};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::Child;
+
+/// First port this suite owns. Every case takes `PORT_BASE + <its index in CASES>`.
+const PORT_BASE: u16 = 18180;
+
+/// Every case that binds a server, in port order. `TestServer::start` looks a case up here, so a
+/// new case gets the next reserved port by being registered, and cannot collide with a sibling.
+const CASES: [&str; 13] = [
+    "receipts_roundtrip",
+    "receipts_attach",
+    "receipts_isolation",
+    "receipts_delete",
+    "receipts_limits",
+    "receipts_idempotent",
+    "receipts_push_guard",
+    "receipts_forged_external",
+    "receipts_size_mismatch",
+    "receipts_adoption",
+    "receipts_account_delete",
+    "receipts_account_delete_shared",
+    "receipts_account_delete_tombstone",
+];
+
+/// Number of ports the block reserves: `PORT_BASE..=PORT_LAST` (18180-18192).
+const CASE_COUNT: usize = CASES.len();
+
+/// Last reserved port, inclusive.
+const PORT_LAST: u16 = PORT_BASE + CASE_COUNT as u16 - 1;
 
 /// The 1x1 PNG the plan pins as the image fixture (exact bytes, so `assert_eq!` is meaningful).
 const PNG_BYTES: &[u8] = &[
@@ -31,8 +59,15 @@ struct TestServer {
 }
 
 impl TestServer {
-    fn start(name: &str, port: u16) -> Self {
-        let db = temp_db(name);
+    /// Starts the server reserved for `case`. The port comes from `CASES`, never a literal, so two
+    /// cases cannot share a port and the module header cannot advertise a stale block.
+    fn start(case: &str) -> Self {
+        let offset = CASES
+            .iter()
+            .position(|registered| *registered == case)
+            .unwrap_or_else(|| panic!("case {case:?} is not registered in CASES"));
+        let port = PORT_BASE + offset as u16;
+        let db = temp_db(case);
         let receipts_dir = PathBuf::from(format!("{}.receipts", db));
         let _ = std::fs::remove_dir_all(&receipts_dir);
         let receipts_dir_arg = receipts_dir.to_string_lossy().to_string();
@@ -312,7 +347,7 @@ fn tombstones(page: &Value) -> Vec<Value> {
 /// TR-10: a PDF round-trips byte-for-byte with its stored MIME type and original filename.
 #[test]
 fn upload_get_round_trip_preserves_bytes_and_mime() {
-    let server = TestServer::start("receipts_roundtrip", 18180);
+    let server = TestServer::start("receipts_roundtrip");
     let token = server.register("roundtrip@example.com");
     let pdf_bytes = PDF_BYTES;
 
@@ -377,7 +412,7 @@ fn upload_get_round_trip_preserves_bytes_and_mime() {
 /// TR-11: attach is visible in the pull; detach tombstones it.
 #[test]
 fn attach_detach_round_trips_through_sync_pull() {
-    let server = TestServer::start("receipts_attach", 18181);
+    let server = TestServer::start("receipts_attach");
     let token = server.register("attach@example.com");
     let workspace_id = server.default_workspace(&token);
     server.push_transaction(&token, &workspace_id, "txn-receipt-1");
@@ -438,7 +473,7 @@ fn attach_detach_round_trips_through_sync_pull() {
 /// TR-12: a non-member can neither read the blob nor attach the receipt.
 #[test]
 fn workspace_isolation_blocks_foreign_reads_and_attaches() {
-    let server = TestServer::start("receipts_isolation", 18182);
+    let server = TestServer::start("receipts_isolation");
     let token_a = server.register("owner@example.com");
     let token_b = server.register("stranger@example.com");
 
@@ -477,7 +512,7 @@ fn workspace_isolation_blocks_foreign_reads_and_attaches() {
 /// delete removes the blob and tombstones the row.
 #[test]
 fn delete_refuses_a_referenced_receipt_with_409() {
-    let server = TestServer::start("receipts_delete", 18183);
+    let server = TestServer::start("receipts_delete");
     let token = server.register("delete@example.com");
     let workspace_id = server.default_workspace(&token);
     server.push_transaction(&token, &workspace_id, "txn-delete-1");
@@ -545,7 +580,7 @@ fn delete_refuses_a_referenced_receipt_with_409() {
 /// TR-14: the size and type verdicts the upload queue turns into a terminal `rejected`.
 #[test]
 fn upload_rejects_oversize_and_disallowed_types_terminally() {
-    let server = TestServer::start("receipts_limits", 18184);
+    let server = TestServer::start("receipts_limits");
     let token = server.register("limits@example.com");
 
     // Just under the 5 MiB limit passes (and proves the 2 MiB axum default was raised).
@@ -589,7 +624,7 @@ fn upload_rejects_oversize_and_disallowed_types_terminally() {
 /// take the link (the queue must not burn a receipt waiting for the transaction push).
 #[test]
 fn attach_is_idempotent_and_accepts_a_not_yet_synced_transaction() {
-    let server = TestServer::start("receipts_idempotent", 18185);
+    let server = TestServer::start("receipts_idempotent");
     let token = server.register("idempotent@example.com");
     let workspace_id = server.default_workspace(&token);
 
@@ -627,7 +662,7 @@ fn attach_is_idempotent_and_accepts_a_not_yet_synced_transaction() {
 /// would later resolve.
 #[test]
 fn client_push_cannot_create_receipt_metadata() {
-    let server = TestServer::start("receipts_push_guard", 18186);
+    let server = TestServer::start("receipts_push_guard");
     let token = server.register("pushguard@example.com");
     let workspace_id = server.default_workspace(&token);
 
@@ -702,7 +737,7 @@ fn client_push_cannot_create_receipt_metadata() {
 /// against the crafted row's workspace; the blob path must still be server-owned.
 #[test]
 fn crafted_external_id_cannot_read_or_delete_a_foreign_blob() {
-    let server = TestServer::start("receipts_forged_external", 18187);
+    let server = TestServer::start("receipts_forged_external");
     let victim_token = server.register("victim@example.com");
     let attacker_token = server.register("attacker@example.com");
     let victim_workspace = server.default_workspace(&victim_token);
@@ -778,7 +813,7 @@ fn crafted_external_id_cannot_read_or_delete_a_foreign_blob() {
 /// hyper.
 #[test]
 fn a_size_mismatch_serves_the_real_bytes_without_panicking() {
-    let server = TestServer::start("receipts_size_mismatch", 18188);
+    let server = TestServer::start("receipts_size_mismatch");
     let token = server.register("sizemismatch@example.com");
 
     let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
@@ -811,7 +846,7 @@ fn a_size_mismatch_serves_the_real_bytes_without_panicking() {
 /// would be unreadable once the row's workspace changed.
 #[test]
 fn adoption_moves_the_blob_into_the_transaction_workspace() {
-    let server = TestServer::start("receipts_adoption", 18189);
+    let server = TestServer::start("receipts_adoption");
     let token = server.register("adoption@example.com");
     let oldest_workspace = server.default_workspace(&token);
     let second_workspace = server.create_workspace(&token, "Second household");
@@ -854,7 +889,7 @@ fn adoption_moves_the_blob_into_the_transaction_workspace() {
 /// TR-10 (issue #34): deleting an account reclaims the receipt bytes as well as the metadata row.
 #[test]
 fn account_deletion_removes_uploaded_receipt_blob() {
-    let server = TestServer::start("receipts_account_delete", 18190);
+    let server = TestServer::start("receipts_account_delete");
     let (token, _user_id) = server.register_full("deleter@example.com");
     let workspace_id = server.default_workspace(&token);
 
@@ -903,7 +938,7 @@ fn account_deletion_removes_uploaded_receipt_blob() {
 /// stays readable by the new owner.
 #[test]
 fn account_deletion_keeps_a_reassigned_receipt_readable() {
-    let server = TestServer::start("receipts_account_delete_shared", 18191);
+    let server = TestServer::start("receipts_account_delete_shared");
     let (owner_token, owner_id) = server.register_full("owner34@example.com");
     let (member_token, _member_id) = server.register_full("member34@example.com");
     let workspace_id = server.create_workspace(&owner_token, "Shared household");
@@ -950,7 +985,7 @@ fn account_deletion_keeps_a_reassigned_receipt_readable() {
 /// kept) makes the account-deletion sweep a no-op instead of an error.
 #[test]
 fn account_deletion_tolerates_a_previously_deleted_receipt() {
-    let server = TestServer::start("receipts_account_delete_tombstone", 18192);
+    let server = TestServer::start("receipts_account_delete_tombstone");
     let (token, _user_id) = server.register_full("tombstone34@example.com");
 
     let uploaded = server.upload_ok(&token, "invoice.pdf", "application/pdf", PDF_BYTES);
@@ -976,4 +1011,82 @@ fn account_deletion_tolerates_a_previously_deleted_receipt() {
         .query_row("SELECT COUNT(*) FROM receipts", [], |r| r.get(0))
         .unwrap();
     assert_eq!(receipt_rows, 0);
+}
+
+/// Returns this suite's source so the header and the call sites can be asserted mechanically.
+fn suite_source() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/receipts.rs");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+}
+
+/// Issue #36: the reserved block, the case registry and the module header are one fact. These
+/// assertions make a stale header a failing test instead of a comment nobody re-reads.
+#[test]
+fn reserved_port_block_matches_the_module_header() {
+    // A duplicate name would hand two tests the same port (the first match wins).
+    let mut names = CASES.to_vec();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), CASE_COUNT, "duplicate case names in CASES");
+
+    // Ports are consecutive from PORT_BASE and end exactly on PORT_LAST.
+    let ports: Vec<u16> = (0..CASE_COUNT)
+        .map(|offset| PORT_BASE + offset as u16)
+        .collect();
+    assert_eq!(ports.first().copied(), Some(PORT_BASE));
+    assert_eq!(ports.last().copied(), Some(PORT_LAST));
+    assert_eq!(PORT_LAST, PORT_BASE + CASE_COUNT as u16 - 1);
+    let mut sorted = ports.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted, ports, "receipts ports must be unique");
+
+    let source = suite_source();
+
+    // Each registered case is started by exactly one test: no dead registry entry, no shared port.
+    for name in CASES {
+        let needle = format!("TestServer::start({name:?})");
+        assert_eq!(
+            source.matches(&needle).count(),
+            1,
+            "case {name:?} must be started by exactly one test"
+        );
+    }
+
+    // The header must state the block this file actually reserves.
+    let header = format!("Ports {PORT_BASE}-{PORT_LAST} are reserved for this suite");
+    assert!(
+        source.contains(&header),
+        "module header must state: {header}"
+    );
+}
+
+/// Issue #36: the block must stay clear of every other integration suite's ports.
+#[test]
+fn no_other_suite_claims_a_receipts_port() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut offenders = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().and_then(|n| n.to_str()) == Some("receipts.rs")
+            || path.extension().and_then(|e| e.to_str()) != Some("rs")
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for token in text.split(|c: char| !c.is_ascii_digit()) {
+            if token.len() != 5 {
+                continue;
+            }
+            if let Ok(port) = token.parse::<u16>() {
+                if (PORT_BASE..=PORT_LAST).contains(&port) {
+                    offenders.push(format!("{}:{port}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "another suite claims a port in {PORT_BASE}-{PORT_LAST}: {offenders:?}"
+    );
 }
