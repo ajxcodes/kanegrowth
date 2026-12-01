@@ -351,6 +351,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/smoke/appimage"
           gh release download "$RELEASE_TAG" --pattern '*.AppImage' --dir "$RUNNER_TEMP/smoke/appimage"
           cd "$RUNNER_TEMP/smoke/appimage"
-          chmod +x ./*.AppImage
-          ./*.AppImage --appimage-extract
+          appimage="$(find . -maxdepth 1 -name '*.AppImage' -print -quit)"
+          test -n "$appimage"
+          chmod +x "$appimage"
+          "$appimage" --appimage-extract
           test -f squashfs-root/AppRun
