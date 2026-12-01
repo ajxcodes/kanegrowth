@@ -21,6 +21,25 @@ vi.mock('@platform/offline/pinStorage', () => ({
 vi.mock('react-hot-toast', () => ({ default: { success: (...a: unknown[]) => toastSuccessMock(...a) } }))
 vi.mock('@/app/providers/useUser', () => ({ useUser: () => ({ user: { _id: 'user-1' } }) }))
 
+// TR-8: the recovery form is exercised in its own test; here only its presence matters.
+vi.mock('@platform/security/RecoveryCodeEntry', async () => {
+  const React = await import('react')
+  return { default: () => React.createElement('input', { 'aria-label': 'Recovery code' }) }
+})
+
+const clearDeviceSecurityMaterialMock = vi.fn()
+vi.mock('@platform/security/securityServices', () => ({
+  clearDeviceSecurityMaterial: (...args: unknown[]) => clearDeviceSecurityMaterialMock(...args),
+  getSecurityRuntime: () => ({
+    getDbKeyVault: () => ({
+      restoreWithRecoveryCode: vi.fn().mockResolvedValue({ status: 'restored' }),
+      hasRecoveryCode: vi.fn(),
+      createRecoveryCode: vi.fn(),
+      clearRecovery: vi.fn(),
+    }),
+  }),
+}))
+
 const { default: LocalDbRecoveryGate } = await import('../LocalDbRecoveryGate')
 const { markLocalDbDamaged, resetLocalDbHealthForTests, getLocalDbHealth } = await import('@platform/db/localDbHealth')
 
@@ -33,6 +52,7 @@ describe('LocalDbRecoveryGate (BUG-30)', () => {
     purgeLocalPinKeysMock.mockReset()
     hasAnyPinMaterialMock.mockReset().mockReturnValue(false)
     toastSuccessMock.mockReset()
+    clearDeviceSecurityMaterialMock.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -126,6 +146,22 @@ describe('LocalDbRecoveryGate (BUG-30)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
     await waitFor(() => expect(screen.getByText(/system keyring is unlocked/i)).toBeInTheDocument())
+    expect(rebuildLocalDbMock).not.toHaveBeenCalled()
+    expect(screen.queryByText('dashboard')).not.toBeInTheDocument()
+  })
+
+  it('offers recovery-code entry, not a rebuild, when the DB key is missing', () => {
+    markLocalDbDamaged(
+      'DB_KEY_MISSING: this device\'s database key is missing from the OS secure store; restore it with your recovery code'
+    )
+    render(
+      <LocalDbRecoveryGate>
+        <div>dashboard</div>
+      </LocalDbRecoveryGate>
+    )
+
+    expect(screen.getByRole('heading', { name: 'Restore local data access' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Recovery code')).toBeInTheDocument()
     expect(rebuildLocalDbMock).not.toHaveBeenCalled()
     expect(screen.queryByText('dashboard')).not.toBeInTheDocument()
   })

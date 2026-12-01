@@ -18,19 +18,31 @@ export interface EncryptedField {
   ciphertext: Uint8Array
 }
 
-export const deriveKey = async (passphrase: string, salt: Uint8Array): Promise<CryptoKey> => {
+/**
+ * Parameterised KDF for callers that need a different cost than the PIN verifier's 210k — the
+ * issue #43 encrypted-backup envelope uses 600k. Everything that derives the field-encryption key
+ * keeps calling `deriveKey` below.
+ */
+export const deriveKeyWithIterations = async (
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<CryptoKey> => {
   const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, [
     'deriveKey',
   ])
 
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: salt as BufferSource, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt']
   )
 }
+
+export const deriveKey = (passphrase: string, salt: Uint8Array): Promise<CryptoKey> =>
+  deriveKeyWithIterations(passphrase, salt, PBKDF2_ITERATIONS)
 
 export const encryptField = async (key: CryptoKey, plaintext: string): Promise<EncryptedField> => {
   const iv = crypto.getRandomValues(new Uint8Array(12))

@@ -41,6 +41,12 @@ pbkdf2 = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
+# Issue #43: AES-256-GCM wraps a copy of the SQLCipher key in the one-time recovery file
+# (`recovery.rs`), so a lost keychain entry or forgotten app PIN is survivable with the code.
+aes-gcm = "0.10"
+# Issue #43: OS biometrics / device credential (Touch ID, Windows Hello, Face ID, Android
+# BiometricPrompt). Exact pin for supply-chain reproducibility; Linux reports unavailable.
+tauri-plugin-biometry = "=0.2.8"
 # SEC-40: CSPRNG for the device-local SQLCipher key generated on first run (db_key.rs). Already in
 # the tree transitively (keyring's `crypto-rust` backend); pinned here as a direct dependency.
 getrandom = "0.2"

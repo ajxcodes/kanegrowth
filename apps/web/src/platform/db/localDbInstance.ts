@@ -25,6 +25,12 @@ export const setLocalDb = (db: LocalDb): void => {
   pending = Promise.resolve(db)
 }
 
+/**
+ * Issue #43: the currently installed driver, without triggering the lazy in-memory fallback.
+ * `closeLocalDb` must not create a database just to close it.
+ */
+export const peekLocalDb = (): LocalDb | null => instance
+
 export const getLocalDb = (): Promise<LocalDb> => {
   if (instance) {
     return Promise.resolve(instance)

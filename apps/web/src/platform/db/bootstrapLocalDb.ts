@@ -1,5 +1,5 @@
 import type { LocalDb } from './LocalDb'
-import { setLocalDb } from './localDbInstance'
+import { peekLocalDb, setLocalDb } from './localDbInstance'
 import { runMigrations } from './migrations/runMigrations'
 import { MIGRATIONS } from './migrations/schema'
 import { markLocalDbDamaged } from './localDbHealth'
@@ -155,5 +155,31 @@ export const rebuildLocalDb = async (): Promise<void> => {
  */
 export const retryLocalDbOpen = async (): Promise<void> => {
   const db = await createMigratedDriver(resolveLocalDbFilename(getAppModeSnapshot().mode))
+  setLocalDb(db)
+}
+
+/**
+ * Issue #43 AC3: the app lock drops the native handle so no query path exists while the lock
+ * screen is rendered. `peekLocalDb` avoids creating the lazy test/in-memory driver just to close
+ * it, and an already-closed handle is not an error.
+ */
+export const closeLocalDb = async (): Promise<void> => {
+  const db = peekLocalDb()
+  if (!db) return
+  try {
+    await db.close()
+  } catch {
+    // Tombstoned / already closed by a concurrent rebuild - nothing to detach.
+  }
+}
+
+/**
+ * Issue #43 AC3: re-opens the store after a successful unlock. Deliberately does **not** run
+ * migrations, seed, or stamp an owner: unlocking must not change persisted state or discard the
+ * session's already-migrated schema. Route content is unmounted while locked, which is the same
+ * loss category as navigation; durable rows and outbox entries are untouched.
+ */
+export const reopenLocalDb = async (): Promise<void> => {
+  const db = await openDriver(resolveLocalDbFilename(getAppModeSnapshot().mode))
   setLocalDb(db)
 }

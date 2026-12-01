@@ -1,6 +1,6 @@
 import { importSPKI, jwtVerify } from 'jose'
-import { invoke } from '@tauri-apps/api/core'
 import { isTauriRuntime } from './isTauri'
+import { getSecureStore } from './secureStore'
 
 /**
  * Server-signed offline session grant (S16, SEC-18). Replaces the old plain
@@ -32,7 +32,7 @@ export const storeOfflineGrant = async (grant: string | null | undefined): Promi
     if (!grant) return
     if (isTauriRuntime()) {
         try {
-            await invoke('offline_grant_set', { value: grant })
+            await getSecureStore().set('offline-grant', grant)
         } catch (error) {
             console.error('[offlineGrant] keychain write failed:', error)
         }
@@ -44,8 +44,7 @@ export const storeOfflineGrant = async (grant: string | null | undefined): Promi
 export const getStoredOfflineGrant = async (): Promise<string | null> => {
     if (isTauriRuntime()) {
         try {
-            const value = await invoke<string | null>('offline_grant_get')
-            return value && value.length > 0 ? value : null
+            return await getSecureStore().get('offline-grant')
         } catch (error) {
             console.error('[offlineGrant] keychain read failed:', error)
             return null
@@ -57,7 +56,7 @@ export const getStoredOfflineGrant = async (): Promise<string | null> => {
 export const clearOfflineGrant = async (): Promise<void> => {
     if (isTauriRuntime()) {
         try {
-            await invoke('offline_grant_delete')
+            await getSecureStore().delete('offline-grant')
         } catch (error) {
             console.error('[offlineGrant] keychain clear failed:', error)
         }

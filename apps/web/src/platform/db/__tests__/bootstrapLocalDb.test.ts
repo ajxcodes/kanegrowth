@@ -5,6 +5,13 @@ vi.mock('@lib/localFirstFlag', () => ({ isLocalFirstEnabled: vi.fn() }))
 vi.mock('@lib/localPinFlag', () => ({ isLocalPinEnabled: vi.fn() }))
 vi.mock('@lib/isTauri', () => ({ isTauriRuntime: vi.fn() }))
 
+// TR-7: assert the normal open path never invokes the destructive rebuild.
+const { rebuildLocalDbMock } = vi.hoisted(() => ({ rebuildLocalDbMock: vi.fn() }))
+vi.mock('../bootstrapLocalDb', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../bootstrapLocalDb')>()
+  return { ...actual, rebuildLocalDb: (...args: unknown[]) => rebuildLocalDbMock(...args) }
+})
+
 const tauriCreate = vi.fn()
 vi.mock('../TauriSqlDriver', () => ({
   TauriSqlDriver: { create: (...args: unknown[]) => tauriCreate(...args) },
@@ -35,6 +42,7 @@ describe('bootstrapLocalDb', () => {
     resetLocalDbHealthForTests()
     tauriCreate.mockReset()
     wasmCreate.mockReset()
+    rebuildLocalDbMock.mockReset()
     vi.mocked(isLocalFirstEnabled).mockReset()
     vi.mocked(isLocalPinEnabled).mockReset()
     vi.mocked(isTauriRuntime).mockReset()
@@ -195,5 +203,18 @@ describe('bootstrapLocalDb', () => {
     await bootstrapLocalDb()
 
     expect(getLocalDbHealth()).toBe('ok')
+  })
+
+  it('opens an existing encrypted store without rebuilding it', async () => {
+    vi.mocked(isLocalFirstEnabled).mockReturnValue(true)
+    vi.mocked(isLocalPinEnabled).mockReturnValue(false)
+    vi.mocked(isTauriRuntime).mockReturnValue(true)
+    tauriCreate.mockResolvedValue(fakeDb())
+
+    await bootstrapLocalDb()
+
+    expect(rebuildLocalDbMock).not.toHaveBeenCalled()
+    expect(getLocalDbHealth()).toBe('ok')
+    expect(getLocalDbDamageReason()).toBeNull()
   })
 })

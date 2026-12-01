@@ -10,6 +10,8 @@
     "process:default",
     "log:default",
     "opener:allow-open-url",
-    "opener:allow-default-urls"
+    "opener:allow-default-urls",
+    "biometry:allow-status",
+    "biometry:allow-authenticate"
   ]
 }
