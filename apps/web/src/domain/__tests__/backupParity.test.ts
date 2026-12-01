@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, afterEach } from 'vitest'
 import { MemorySqliteDriver } from '@platform/db/MemorySqliteDriver'
 import { runMigrations } from '@platform/db/migrations/runMigrations'
 import { MIGRATIONS } from '@platform/db/migrations/schema'
-import { Repository } from '@platform/db/repositories/Repository'
+import { cacheAttachedReceiptMetadata } from '@platform/db/receiptMetadata'
+import { Repository, type SyncableRecord } from '@platform/db/repositories/Repository'
+import { TABLE_TO_ENTITY } from '@platform/sync/entityMap'
 import type { LocalDb } from '@platform/db/LocalDb'
 import type {
   LocalAccount,
@@ -51,6 +56,8 @@ const rulesRepo = new Repository<LocalCategorizationRule>('categorizationRules')
 const tagsRepo = new Repository<LocalTag>('tags')
 const recurringRepo = new Repository<LocalRecurringRule>('recurringRules')
 const templatesRepo = new Repository<LocalTransactionTemplate>('transactionTemplates')
+const receiptsRepo = new Repository<SyncableRecord>('receipts')
+const receiptLinksRepo = new Repository<SyncableRecord>('transactionReceipts')
 
 let idCounter = 0
 const nextId = (): string => {
@@ -327,7 +334,8 @@ describe('domain/backup: exportLocalBackup', () => {
     expect(payload.categories).toHaveLength(2)
     expect(payload.categories.some((c) => c.name === 'Takeout')).toBe(true)
     expect(payload.categories.some((c) => c.name === 'Food')).toBe(true)
-    // receipts are never part of the local syncable entity set (see module header comment)
+    // receipt metadata IS a synced entity, but this JSON export deliberately omits it (a product
+    // decision matching the server's JSON export - see the module header comment)
     expect(payload.receipts).toEqual([])
 
     expect(payload.counts.accounts).toBe(payload.accounts.length)
@@ -361,6 +369,58 @@ describe('domain/backup: exportLocalBackup', () => {
     expect(workspaceScopedPayload.transactionTemplates).toHaveLength(1)
 
     expect(workspacePersonalPayload.accounts).toHaveLength(2)
+  })
+})
+
+describe('domain/backup: receipt metadata sync vs backup output', () => {
+  const seedReceiptMetadata = async (db: LocalDb): Promise<void> => {
+    await cacheAttachedReceiptMetadata(db, {
+      transactionId: 'txn-1',
+      userId: 'u1',
+      workspaceId: null,
+      receipt: {
+        _id: 'receipt-1',
+        originalFilename: 'receipt.png',
+        mimeType: 'image/png',
+        size: 1234,
+        createdAt: '2026-01-05T10:00:00.000Z',
+        updatedAt: '2026-01-05T10:00:00.000Z',
+      },
+    })
+  }
+
+  it('receipts and transactionReceipts are members of the synced entity set (metadata only)', async () => {
+    expect(TABLE_TO_ENTITY.receipts).toBe('receipt')
+    expect(TABLE_TO_ENTITY.transactionReceipts).toBe('transactionReceipt')
+
+    const db = await freshDb()
+    await seedReceiptMetadata(db)
+
+    expect(await receiptsRepo.list(db)).toHaveLength(1)
+    expect(await receiptLinksRepo.list(db)).toHaveLength(1)
+  })
+
+  it('keeps receipts empty and counts.receipts at 0 even when receipt metadata exists locally', async () => {
+    const db = await freshDb()
+    await seedReceiptMetadata(db)
+    expect(await receiptsRepo.list(db)).toHaveLength(1)
+
+    const payload = await exportLocalBackup(db, { workspaceId: null })
+
+    expect(payload.receipts).toEqual([])
+    expect(payload.counts.receipts).toBe(0)
+    expect(JSON.stringify(payload)).not.toContain('receipt-1')
+  })
+
+  it('backup.ts header explains the receipts omission as a product decision, not an unsynced table', () => {
+    const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../backup.ts'), 'utf8')
+
+    // The character classes keep the repo-wide drift grep (and this test's own source scan) from
+    // matching this negative assertion itself; each pattern still reads as the stale phrase.
+    expect(source).not.toMatch(/never part of the local syn[c](?:able)? entity set/)
+    expect(source).not.toMatch(/receipt[-]blob[-]cache/)
+    expect(source).toMatch(/product decision/)
+    expect(source).toMatch(/ZIP/)
   })
 })
 
