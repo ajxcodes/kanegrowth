@@ -19,6 +19,33 @@ const read = (relativePath: string): string =>
 const releaseWorkflow = read('.github/workflows/release.yml')
 const ciWorkflow = read('.github/workflows/ci.yml')
 
+/**
+ * `tauri build` aborts before bundling when the `@tauri-apps/*` npm packages and their Rust
+ * crates resolve to different major/minor versions, so this mapping is what the parity test
+ * below compares. The CLI package is build tooling, not a plugin crate, so it is not paired.
+ */
+const TAURI_PACKAGE_CRATES: Record<string, string> = {
+    api: 'tauri',
+    'plugin-dialog': 'tauri-plugin-dialog',
+    'plugin-log': 'tauri-plugin-log',
+    'plugin-opener': 'tauri-plugin-opener',
+    'plugin-process': 'tauri-plugin-process',
+    'plugin-updater': 'tauri-plugin-updater',
+}
+
+/** Parse `[[package]]` blocks from Cargo.lock into a name -> version map. */
+const cargoLockVersions = (lock: string): Map<string, string> => {
+    const versions = new Map<string, string>()
+    for (const block of lock.split(/\n(?=\[\[package\]\])/)) {
+        const name = /^name = "([^"]+)"$/m.exec(block)?.[1]
+        const version = /^version = "([^"]+)"$/m.exec(block)?.[1]
+        if (name && version) versions.set(name, version)
+    }
+    return versions
+}
+
+const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.')
+
 const jobSection = (workflow: string, name: string): string => {
     const start = workflow.indexOf(`\n  ${name}:`)
     expect(start).toBeGreaterThan(-1)
@@ -88,5 +115,24 @@ describe('release pipeline', () => {
         expect(rootPackage.version).toBe('0.1.0')
         expect(tauriConfig.version).toBe('0.1.0')
         expect(cargoVersion).toBe('0.1.0')
+    })
+
+    it('the npm Tauri packages share a major/minor with their Rust crates', () => {
+        const lock = JSON.parse(read('apps/web/package-lock.json')) as {
+            packages: Record<string, { version?: string }>
+        }
+        const crates = cargoLockVersions(read('Cargo.lock'))
+
+        for (const [pkg, crate] of Object.entries(TAURI_PACKAGE_CRATES)) {
+            const npmVersion = lock.packages[`node_modules/@tauri-apps/${pkg}`]?.version
+            const crateVersion = crates.get(crate)
+
+            expect(npmVersion, `@tauri-apps/${pkg} is missing from package-lock.json`).toBeDefined()
+            expect(crateVersion, `${crate} is missing from Cargo.lock`).toBeDefined()
+            expect(
+                majorMinor(npmVersion as string),
+                `@tauri-apps/${pkg} ${npmVersion} must match ${crate} ${crateVersion}`,
+            ).toBe(majorMinor(crateVersion as string))
+        }
     })
 })
