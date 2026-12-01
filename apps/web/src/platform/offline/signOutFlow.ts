@@ -1,5 +1,6 @@
 import { getSyncStatus, syncNow } from '../sync/syncEngine'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
 
 /**
  * SEC-46: a deliberate sign-out wipes the local store (`wipeLocalData`), so any local write that
@@ -13,7 +14,7 @@ import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 
 /** Count of local writes not yet accepted by the server. Always 0 when local-first is off. */
 export const countUnsyncedChanges = async (): Promise<number> => {
-    if (!isLocalFirstEnabled()) {
+    if (!isLocalFirstEnabled() || isLocalOnlyMode()) {
         return 0
     }
     try {

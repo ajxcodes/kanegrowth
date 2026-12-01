@@ -1,11 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import axiosInstance from '@lib/axiosInstance'
-import { API_PATHS } from '@lib/apiPaths'
 import { useUser } from '@/app/providers/useUser'
-import type { ApiResponse, User } from '@lib/types/api'
-import { unwrapApiData } from '@lib/apiHelpers'
 import { getApiErrorMessage } from '@lib/apiError'
+import { updateUserProfile } from '../userPreferencesApi'
 
 const ProfileSettings: React.FC = () => {
     const { user, updateUser } = useUser()
@@ -30,10 +27,8 @@ const ProfileSettings: React.FC = () => {
 
         setSubmitting(true)
         try {
-            const response = await axiosInstance.patch<ApiResponse<User>>(API_PATHS.AUTH.UPDATE_USER, {
-                fullName: fullName.trim(),
-            })
-            updateUser(unwrapApiData(response))
+            const updated = await updateUserProfile({ fullName: fullName.trim() })
+            updateUser(updated)
             toast.success('Profile updated')
         } catch (error) {
             toast.error(getApiErrorMessage(error, 'Failed to update profile'))

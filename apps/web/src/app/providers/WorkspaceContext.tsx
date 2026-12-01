@@ -6,7 +6,8 @@ import {
     getStoredActiveWorkspaceId,
     setStoredActiveWorkspaceId,
 } from '@lib/workspaceScope'
-import { isStandaloneLocalEnabled } from '@lib/standaloneLocalFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
+import { getOrCreateLocalProfile, toLocalWorkspace } from '@lib/localProfile'
 import { useUser } from './useUser'
 
 interface WorkspaceContextType {
@@ -37,13 +38,25 @@ const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     const { user, isAuthenticated } = useUser()
     const [workspaces, setWorkspaces] = useState<Workspace[]>([])
     const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string | null>(() =>
-        getStoredActiveWorkspaceId()
+        isLocalOnlyMode() ? getOrCreateLocalProfile().workspaceId : getStoredActiveWorkspaceId()
     )
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
 
     const refetchWorkspaces = useCallback(async () => {
-        if (!isAuthenticated || isStandaloneLocalEnabled()) {
+        // Issue #41: the local household has exactly one reserved workspace, hydrated from the
+        // on-device profile. No `/workspaces` request, and no `kanegrowth_active_workspace_id`
+        // write - local mode must not pretend to be a cloud workspace selection.
+        if (isLocalOnlyMode()) {
+            const profile = getOrCreateLocalProfile()
+            setWorkspaces([toLocalWorkspace(profile)])
+            setActiveWorkspaceIdState(profile.workspaceId)
+            setError(null)
+            setLoading(false)
+            return
+        }
+
+        if (!isAuthenticated) {
             setWorkspaces([])
             setLoading(false)
             return
@@ -83,7 +96,9 @@ const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
     const setActiveWorkspace = useCallback((workspaceId: string | null) => {
         setActiveWorkspaceIdState(workspaceId)
-        setStoredActiveWorkspaceId(workspaceId)
+        if (!isLocalOnlyMode()) {
+            setStoredActiveWorkspaceId(workspaceId)
+        }
     }, [])
 
     const activeWorkspace = useMemo(

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useUser } from '../providers/useUser'
+import { isLocalOnlyMode } from '@lib/appMode'
 import LoadingState from '@ui/LoadingState'
 
 interface GuestRouteProps {
@@ -22,6 +23,12 @@ const GuestRoute: React.FC<GuestRouteProps> = ({ children }) => {
                 <LoadingState message="Loading..." />
             </div>
         )
+    }
+
+    // Issue #41: local-only mode has no account to sign in to. A second belt behind
+    // `CloudOnlyRoute` so no direct mount of GuestRoute can ever show an auth form.
+    if (isLocalOnlyMode()) {
+        return <Navigate to="/" replace />
     }
 
     if (isAuthenticated) {

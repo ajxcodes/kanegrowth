@@ -9,6 +9,7 @@ import { API_PATHS } from '@lib/apiPaths'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { getApiErrorMessage } from '@lib/apiError'
 import { BRAND } from '@lib/brand'
+import { isLocalOnlyMode } from '@lib/appMode'
 import type { ApiResponse } from '@lib/types/api'
 import type { AccountType } from '@features/accounts/types'
 import type { CategoriesResponse } from '@features/categories/types'
@@ -67,6 +68,9 @@ const OnboardingWizard = forwardRef<OnboardingWizardHandle>((_props, ref) => {
     }
 
     const checkOnboarding = useCallback(async () => {
+        // Issue #41: the wizard is build/server flow. Local mode covers first-run setup with each
+        // page's empty-state CTAs, and must not GET /onboarding/status.
+        if (isLocalOnlyMode()) return
         try {
             const response = await axiosInstance.get<ApiResponse<OnboardingStatus>>(
                 API_PATHS.ONBOARDING.STATUS

@@ -2,12 +2,21 @@ import React, { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import BrandLogo from '../BrandLogo'
 import LedgerPulse from '../LedgerPulse'
+import { deriveCapabilities } from '@lib/capabilities'
+import { getAppModeSnapshot } from '@lib/appMode'
+import { isTauriRuntime } from '@lib/isTauri'
 
 interface AuthLayoutProps {
     children: ReactNode
 }
 
 const AuthLayout: React.FC<AuthLayoutProps> = ({ children }) => {
+    // `ui/` may not import the app-layer hook. Mode changes always reload, so a one-shot
+    // derivation is sufficient here (same capability table, no subscription needed).
+    const caps = deriveCapabilities({
+        mode: getAppModeSnapshot().mode,
+        isTauri: isTauriRuntime(),
+    })
     return (
         <div className="relative min-h-screen bg-page flex items-center justify-center px-4 py-8 overflow-hidden">
             <div className="landing-glow pointer-events-none absolute inset-0" aria-hidden="true" />
@@ -21,12 +30,14 @@ const AuthLayout: React.FC<AuthLayoutProps> = ({ children }) => {
                     {children}
                 </div>
 
-                <p className="mt-6 text-center text-xs text-text-muted-bright">
-                    Prefer an installed app?{' '}
-                    <Link to="/download" className="font-semibold text-accent hover:underline">
-                        Get the desktop app
-                    </Link>
-                </p>
+                {caps.desktopDownloadCta && (
+                    <p className="mt-6 text-center text-xs text-text-muted-bright">
+                        Prefer an installed app?{' '}
+                        <Link to="/download" className="font-semibold text-accent hover:underline">
+                            Get the desktop app
+                        </Link>
+                    </p>
+                )}
             </div>
         </div>
     )

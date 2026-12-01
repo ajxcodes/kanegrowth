@@ -4,6 +4,7 @@ import { FiExternalLink } from 'react-icons/fi'
 
 import { LEGAL_DOCUMENTS } from '@/legal'
 import { useUser } from '@/app/providers/useUser'
+import { isLocalOnlyMode } from '@lib/appMode'
 
 /**
  * Settings section collecting everything about the user's own data in one place (M0c).
@@ -16,6 +17,7 @@ import { useUser } from '@/app/providers/useUser'
 const PrivacyDataSettings: React.FC = () => {
     const { user } = useUser()
     const acceptedAt = user?.legalAcceptance?.acceptedAt
+    const localOnly = isLocalOnlyMode()
 
     return (
         <div>
@@ -25,9 +27,9 @@ const PrivacyDataSettings: React.FC = () => {
                 <div>
                     <p className="text-sm text-text-primary">What KaneGrowth holds about you</p>
                     <p className="mt-1 text-sm leading-relaxed text-text-secondary">
-                        Your name and email, your preferences, and the financial records you enter
-                        yourself. KaneGrowth has no bank connection, runs no analytics, and sets one cookie
-                        — the one that keeps you signed in.
+                        {localOnly
+                            ? 'Your household profile and the financial records you enter. In local-only mode everything stays on this device - there is no account, no cookie, and no analytics.'
+                            : 'Your name and email, your preferences, and the financial records you enter yourself. KaneGrowth has no bank connection, runs no analytics, and sets one cookie — the one that keeps you signed in.'}
                     </p>
                 </div>
 
@@ -35,8 +37,9 @@ const PrivacyDataSettings: React.FC = () => {
                     <p className="text-sm text-text-primary">Your rights</p>
                     <ul className="mt-1 space-y-1 text-sm leading-relaxed text-text-secondary">
                         <li>
-                            <span className="text-text-primary">Get a copy:</span> use Backup &amp;
-                            Restore above to export everything as JSON, or as a ZIP with your receipts.
+                            <span className="text-text-primary">Get a copy:</span> use{' '}
+                            {localOnly ? 'Export a backup above' : 'Backup & Restore above'} to export
+                            everything as JSON{localOnly ? '' : ', or as a ZIP with your receipts'}.
                             Export is never restricted.
                         </li>
                         <li>
@@ -44,8 +47,10 @@ const PrivacyDataSettings: React.FC = () => {
                             is editable in the app.
                         </li>
                         <li>
-                            <span className="text-text-primary">Delete it:</span> use Delete my account
-                            below. It erases your records and receipts immediately.
+                            <span className="text-text-primary">Delete it:</span>{' '}
+                            {localOnly
+                                ? 'delete the records on this device, or remove the app data to start over. There is no account to delete.'
+                                : 'use Delete my account below. It erases your records and receipts immediately.'}
                         </li>
                     </ul>
                 </div>

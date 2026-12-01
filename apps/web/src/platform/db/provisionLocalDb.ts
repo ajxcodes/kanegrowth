@@ -6,6 +6,7 @@ import { resetLocalData } from '../sync/syncEngine'
 import { fetchBootstrapSnapshot } from '../sync/syncApi'
 import { seedFromBootstrap } from './repositories/bootstrapSeed'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
+import { isLocalOnlyMode } from '@lib/appMode'
 import { getStoredActiveWorkspaceId } from '@lib/workspaceScope'
 
 /**
@@ -44,6 +45,9 @@ const localStoreIsEmpty = async (db: LocalDb): Promise<boolean> => {
  */
 export const provisionLocalDb = async (ownerId?: string): Promise<void> => {
     if (!isLocalFirstEnabled()) return
+    // Issue #41: local-only mode owns its store outright - there is no server snapshot to fetch,
+    // and provisioning must never touch the cloud file.
+    if (isLocalOnlyMode()) return
 
     try {
         const db = await getLocalDb()

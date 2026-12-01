@@ -14,6 +14,7 @@ import type {
   LocalTransactionTemplate,
 } from './types'
 import type { BackupEntityCounts, BackupRestorePreview, BackupRestoreResult } from '@lib/types/api'
+import { isLocalOnlyMode } from '@lib/appMode'
 
 /**
  * Local (SQLite) port of `backend/utils/backupUtils.ts` for Sprint 13.10 - generates the exact same
@@ -291,7 +292,7 @@ export const previewLocalRestore = (
     )
   }
 
-  if (targetWorkspaceId && typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (targetWorkspaceId && !isLocalOnlyMode() && typeof navigator !== 'undefined' && !navigator.onLine) {
     warnings.push('You are offline - restoring workspace data requires connectivity and will fail until you reconnect.')
   }
 
@@ -342,7 +343,7 @@ export const restoreLocalBackup = async (
     throw new Error(preview.errors.join(' '))
   }
 
-  if (options.targetWorkspaceId && typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (options.targetWorkspaceId && !isLocalOnlyMode() && typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('Workspace-scoped writes require connectivity - you are offline')
   }
 

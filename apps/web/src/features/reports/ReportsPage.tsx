@@ -57,6 +57,8 @@ import BudgetOverviewChart from '@features/dashboard/components/BudgetOverviewCh
 import DashboardCalendarCard from '@features/dashboard/components/DashboardCalendarCard'
 import ThisMonthChart from '@features/dashboard/components/ThisMonthChart'
 import type { DashboardGroupBy } from '@features/dashboard/types'
+import { useCapabilities } from '@/app/providers/useCapabilities'
+import SignInToSyncNotice from '@features/app-mode/components/SignInToSyncNotice'
 
 const resolveGroupByFromDates = (startDate: string, endDate: string): DashboardGroupBy => {
     const start = new Date(`${startDate}T12:00:00`)
@@ -116,6 +118,7 @@ const DEFAULT_METRICS: ReportMetricKey[] = [
 ]
 
 const Reports = () => {
+    const caps = useCapabilities()
     const { year, month } = getCurrentMonthYear()
     const today = toDateInputValue(new Date())
     const sixMonthsAgo = toDateInputValue(new Date(new Date().setMonth(new Date().getMonth() - 5, 1)))
@@ -584,24 +587,28 @@ const Reports = () => {
                             render={(spendingAnalysis) => <SpendingAnalysisSection data={spendingAnalysis} />}
                         />
 
-                        <ReportSection
-                            title="Custom reports"
-                            description="Build visual reports by split, chart type, and date range - save configs to reuse"
-                            value={reports.savedReports}
-                            error={sectionErrors.savedReports}
-                            onRetry={refetch}
-                            render={(savedReports) => (
-                                <CustomReportBuilder
-                                    periodType={periodType}
-                                    reportYear={reportYear}
-                                    reportMonth={reportMonth}
-                                    startDate={startDate}
-                                    endDate={endDate}
-                                    savedReports={savedReports}
-                                    onSavedReportsChange={() => setSavedReportsKey((key) => key + 1)}
-                                />
-                            )}
-                        />
+                        {caps.customReports ? (
+                            <ReportSection
+                                title="Custom reports"
+                                description="Build visual reports by split, chart type, and date range - save configs to reuse"
+                                value={reports.savedReports}
+                                error={sectionErrors.savedReports}
+                                onRetry={refetch}
+                                render={(savedReports) => (
+                                    <CustomReportBuilder
+                                        periodType={periodType}
+                                        reportYear={reportYear}
+                                        reportMonth={reportMonth}
+                                        startDate={startDate}
+                                        endDate={endDate}
+                                        savedReports={savedReports}
+                                        onSavedReportsChange={() => setSavedReportsKey((key) => key + 1)}
+                                    />
+                                )}
+                            />
+                        ) : (
+                            <SignInToSyncNotice feature="Custom reports" />
+                        )}
 
                         <div className="card">
                             <h3 className="text-sm font-medium text-fg">Custom report export</h3>
@@ -644,15 +651,17 @@ const Reports = () => {
                                     </div>
                                 </div>
 
-                                <button
-                                    type="button"
-                                    onClick={handleExport}
-                                    disabled={exporting || selectedMetrics.length === 0}
-                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-accent-subtle text-accent border border-accent/30 hover:bg-accent-subtle disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-[42px]"
-                                >
-                                    <IoDownload size={16} />
-                                    {exporting ? 'Exporting...' : 'Download report'}
-                                </button>
+                                {caps.reportExport && (
+                                    <button
+                                        type="button"
+                                        onClick={handleExport}
+                                        disabled={exporting || selectedMetrics.length === 0}
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-accent-subtle text-accent border border-accent/30 hover:bg-accent-subtle disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-[42px]"
+                                    >
+                                        <IoDownload size={16} />
+                                        {exporting ? 'Exporting...' : 'Download report'}
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </div>

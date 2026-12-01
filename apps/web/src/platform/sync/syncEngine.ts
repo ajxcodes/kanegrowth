@@ -2,6 +2,8 @@ import type { LocalDb } from '../db/LocalDb'
 import { getLocalDb } from '../db/localDbInstance'
 import { tableInvalidationBus } from '@lib/tableInvalidationBus'
 import { getStoredActiveWorkspaceId } from '@lib/workspaceScope'
+import { isLocalOnlyMode } from '@lib/appMode'
+import { isSyncEngineEnabled } from './syncPolicy'
 import { pushOutboxOps } from './syncApi'
 import { createOutbox, type Outbox, type OutboxOp, type OutboxOperation, type PushResult } from './outbox'
 import { createSqliteOutboxStore } from './sqliteOutboxStore'
@@ -88,12 +90,14 @@ const buildPushFn = (db: LocalDb) => async (ops: OutboxOp[]): Promise<PushResult
 }
 
 export const flushOutbox = async (): Promise<void> => {
+    if (isLocalOnlyMode()) return
     const db = await getLocalDb()
     const outbox = await getOutbox()
     await outbox.flush(buildPushFn(db))
 }
 
 export const pullChanges = async (): Promise<void> => {
+    if (isLocalOnlyMode()) return
     const db = await getLocalDb()
     await runPullLoop(db, getStoredActiveWorkspaceId())
 }
@@ -113,6 +117,9 @@ const markSynced = async (db: LocalDb): Promise<void> => {
  * that everything is fine when it isn't.
  */
 export const syncNow = async (): Promise<void> => {
+    if (isLocalOnlyMode()) {
+        return
+    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return
     }
@@ -231,7 +238,7 @@ let listenersAttached = false
  * Background Sync can't run (see `pwa/backgroundSync.ts`).
  */
 export const startSyncEngine = (): (() => void) => {
-    if (listenersAttached || typeof window === 'undefined') {
+    if (!isSyncEngineEnabled() || listenersAttached || typeof window === 'undefined') {
         return () => {}
     }
     listenersAttached = true

@@ -1,10 +1,12 @@
-import { isValidTimezone } from '@shared/timezone'
 import axiosInstance from '@lib/axiosInstance'
 import { API_PATHS } from '@lib/apiPaths'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
+import { detectTimezone } from '@lib/timezone'
 import { hasPinConfigured, isLocalDbUnlocked } from './offline/pinStorage'
 import type { ApiResponse, User } from '@lib/types/api'
+
+export { detectTimezone }
 
 /**
  * V5 - timezone auto-detection.
@@ -21,16 +23,6 @@ import type { ApiResponse, User } from '@lib/types/api'
  */
 
 const SESSION_FLAG_KEY = 'kanegrowth:timezone-synced'
-
-/** The IANA zone the browser is currently in, or `null` if it can't be read / isn't valid. */
-export const detectTimezone = (): string | null => {
-    try {
-        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-        return zone && isValidTimezone(zone) ? zone : null
-    } catch {
-        return null
-    }
-}
 
 const readSessionFlag = (): boolean => {
     try {

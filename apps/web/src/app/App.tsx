@@ -1,5 +1,5 @@
-import React, { lazy, Suspense } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
 
 import Login from '@features/auth/LoginPage'
@@ -11,10 +11,13 @@ import UserProvider from './providers/UserContext'
 import WorkspaceProvider from './providers/WorkspaceContext'
 import ProtectedRoute from './routes/ProtectedRoute'
 import GuestRoute from './routes/GuestRoute'
+import { CloudOnlyPage, CloudOnlyRoute } from './routes/CloudOnlyRoute'
 import DashboardLayout from './layouts/DashboardLayout'
 import { useUser } from './providers/useUser'
 import LoadingState from '@ui/LoadingState'
 import Landing from '@features/landing/LandingPage'
+import DesktopWelcomePage from '@features/app-mode/DesktopWelcomePage'
+import { POST_MODE_PATH_KEY } from '@features/app-mode/appModeActions'
 import PinGate from '@platform/offline/PinGate'
 import LocalDbRecoveryGate from './LocalDbRecoveryGate'
 import LegalGate from '@features/legal/components/LegalGate'
@@ -22,6 +25,7 @@ import UpdatePrompt from '@platform/pwa/UpdatePrompt'
 import OfflineBanner from '@platform/pwa/OfflineBanner'
 import DesktopUpdatePrompt from '@platform/desktop/DesktopUpdatePrompt'
 import { isTauriRuntime } from '@lib/isTauri'
+import { isLocalOnlyMode } from '@lib/appMode'
 import { LEGAL_DOCUMENTS } from '@/legal'
 
 // Sprint 13.8: dashboard pages are route-level code-split (previously all 25 were static
@@ -49,21 +53,39 @@ const DebtPayoff = lazy(() => import('@features/debts/DebtPayoffPage'))
 const Download = lazy(() => import('@features/download/DownloadPage'))
 const LegalPage = lazy(() => import('@features/legal/LegalPage'))
 
-const AppRoutes = () => {
+export const AppRoutes = () => {
     return (
         <Routes>
             <Route path="/" element={<HomeRoute />} />
-            <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
-            <Route path="/signup" element={<GuestRoute><Signup /></GuestRoute>} />
-            <Route path="/forgot-password" element={<ForgotPassword />} />
-            <Route path="/reset-password" element={<ResetPassword />} />
-            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route
+                path="/login"
+                element={
+                    <CloudOnlyRoute>
+                        <GuestRoute><Login /></GuestRoute>
+                    </CloudOnlyRoute>
+                }
+            />
+            <Route
+                path="/signup"
+                element={
+                    <CloudOnlyRoute>
+                        <GuestRoute><Signup /></GuestRoute>
+                    </CloudOnlyRoute>
+                }
+            />
+            <Route path="/forgot-password" element={<CloudOnlyRoute><ForgotPassword /></CloudOnlyRoute>} />
+            <Route path="/reset-password" element={<CloudOnlyRoute><ResetPassword /></CloudOnlyRoute>} />
+            <Route path="/verify-email" element={<CloudOnlyRoute><VerifyEmail /></CloudOnlyRoute>} />
             <Route
                 path="/download"
                 element={
-                    <Suspense fallback={<LoadingState message="Loading..." />}>
-                        <Download />
-                    </Suspense>
+                    isTauriRuntime() ? (
+                        <Navigate to="/" replace />
+                    ) : (
+                        <Suspense fallback={<LoadingState message="Loading..." />}>
+                            <Download />
+                        </Suspense>
+                    )
                 }
             />
 
@@ -87,8 +109,8 @@ const AppRoutes = () => {
                 <Route path="/transactions/import" element={<ImportTransactions />} />
                 <Route path="/income" element={<Budgets addIncome />} />
                 <Route path="/expense" element={<Navigate to="/transactions?type=expense" replace />} />
-                <Route path="/saver" element={<Saver />} />
-                <Route path="/pushover" element={<Pushover />} />
+                <Route path="/saver" element={<CloudOnlyPage feature="Saver"><Saver /></CloudOnlyPage>} />
+                <Route path="/pushover" element={<CloudOnlyPage feature="Pushover"><Pushover /></CloudOnlyPage>} />
                 <Route path="/accounts" element={<Accounts />} />
                 <Route path="/categories" element={<Categories />} />
                 <Route path="/categories/rules" element={<CategorizationRules />} />
@@ -98,7 +120,7 @@ const AppRoutes = () => {
                 <Route path="/recurring" element={<Recurring />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/analytics" element={<Analytics />} />
-                <Route path="/workspaces" element={<Workspaces />} />
+                <Route path="/workspaces" element={<CloudOnlyPage feature="Workspaces"><Workspaces /></CloudOnlyPage>} />
                 <Route path="/forecast" element={<Forecast />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/subscriptions" element={<Subscriptions />} />
@@ -125,11 +147,37 @@ const AppRoutes = () => {
     )
 }
 
+/**
+ * Issue #41 §2.7: consumes the one-shot path stored by `chooseSignIn`. Runs only in cloud mode,
+ * only before sign-in, and deletes the key before navigating so a later reload never repeats it.
+ */
+const PostModeRedirect = () => {
+    const { isAuthenticated, isInitializing } = useUser()
+    const location = useLocation()
+    const [target, setTarget] = useState<string | null>(null)
+
+    useEffect(() => {
+        if (isInitializing || isAuthenticated || isLocalOnlyMode()) return
+        let next: string | null = null
+        try {
+            next = sessionStorage.getItem(POST_MODE_PATH_KEY)
+            if (next) sessionStorage.removeItem(POST_MODE_PATH_KEY)
+        } catch {
+            next = null
+        }
+        if (next) setTarget(next)
+    }, [isInitializing, isAuthenticated])
+
+    if (!target || location.pathname === target) return null
+    return <Navigate to={target} replace />
+}
+
 const App = () => {
     return (
         <UserProvider>
             <Router>
                 <OfflineBanner />
+                <PostModeRedirect />
                 <AppRoutes />
                 {isTauriRuntime() ? <DesktopUpdatePrompt /> : <UpdatePrompt />}
                 <Toaster
@@ -154,7 +202,7 @@ const App = () => {
     )
 }
 
-const HomeRoute = () => {
+export const HomeRoute = () => {
     const { isAuthenticated, isInitializing } = useUser()
 
     if (isInitializing) {
@@ -167,6 +215,11 @@ const HomeRoute = () => {
 
     if (isAuthenticated) {
         return <Navigate to="/dashboard" replace />
+    }
+
+    // Issue #41: the desktop shell never shows the marketing site. Web keeps `<Landing />`.
+    if (isTauriRuntime()) {
+        return <DesktopWelcomePage />
     }
 
     return <Landing />
