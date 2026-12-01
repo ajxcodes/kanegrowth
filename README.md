@@ -75,6 +75,20 @@ limits and `KANEGROWTH_DOCUMENT_STORE` / `KANEGROWTH_RECEIPTS_DIR`.
 - The legal gate is real: the API publishes `legalVersions` (`2026-08-29` for both documents) and
   every account without a matching `legalAcceptance` is asked to accept once.
 
+## Desktop app & releases
+
+Desktop installers are built by the tag-driven matrix in `.github/workflows/release.yml`
+(Windows `.msi` + `.exe`, macOS `.dmg` for Apple Silicon and Intel, Linux `.deb` + `.rpm` +
+`.AppImage`) and published with `SHA256SUMS.txt`, `latest.json` and `SIGNING-STATUS.txt`.
+
+- [Building the desktop app](docs/desktop/building-the-desktop-app.md)
+- [Releasing](docs/desktop/releasing.md)
+- [Release signing](docs/desktop/release-signing.md)
+
+Installers are **unsigned** until the Apple Developer ID/notarization and Windows Authenticode
+secrets are provisioned; each release records that state in `SIGNING-STATUS.txt`. The `/download`
+page shows a coming-soon state until the first KaneGrowth release is published.
+
 ## License
 
 Licensed under `AGPL-3.0-or-later`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).

@@ -245,7 +245,7 @@ jobs:
         run: docker build -t kanegrowth:ci .
 
   auto-tag:
-    name: SemVer Auto-Tag & Release
+    name: SemVer Auto-Tag (tag only; release.yml publishes)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [lint-workflows, frontend, rust, e2e, e2e-standalone, container-build]
     runs-on: ubuntu-latest
@@ -264,6 +264,6 @@ jobs:
           default-bump: patch
           tag-prefix: v
           version-format: standard
-          create-release: true
+          create-release: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
