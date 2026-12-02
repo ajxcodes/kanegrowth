@@ -142,12 +142,15 @@ jobs:
 
       # `openssl-src` (vendored by SQLCipher) calls `<target>-ar` / `<target>-ranlib`, but the NDK
       # only ships the `llvm-*` names. Without these prefixed symlinks the Rust step fails with
-      # `aarch64-linux-android-ranlib: not found`.
+      # `aarch64-linux-android-ranlib: not found`. 32-bit ARM needs both prefixes: the linker/`ar`
+      # resolve `armv7a-linux-androideabi-*`, while OpenSSL's `Configure` resolves its legacy
+      # `arm-linux-androideabi-*` names, which the NDK never ships (`arm-linux-androideabi-ranlib:
+      # not found` on the armv7 slice).
       - name: Expose prefixed NDK binutils for openssl-src
         run: |
           NDKBIN="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p "$RUNNER_TEMP/ndk-binutils"
-          for p in aarch64-linux-android armv7a-linux-androideabi i686-linux-android x86_64-linux-android; do
+          for p in aarch64-linux-android armv7a-linux-androideabi arm-linux-androideabi i686-linux-android x86_64-linux-android; do
             for t in ar ranlib strip nm objcopy; do
               ln -sf "$NDKBIN/llvm-$t" "$RUNNER_TEMP/ndk-binutils/$p-$t"
             done

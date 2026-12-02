@@ -98,8 +98,18 @@ describe('mobile workflow', () => {
         expect(android).toContain('llvm-$t')
         expect(android).toContain('for t in ar ranlib')
         expect(android).toContain('aarch64-linux-android')
-        expect(android).toContain('armv7a-linux-androideabi')
         expect(android).toContain('$GITHUB_PATH')
+
+        // `openssl-src` configures 32-bit ARM with OpenSSL's legacy triple, so the loop must
+        // create `arm-linux-androideabi-*` as well as the Rust target's `armv7a-linux-androideabi-*`.
+        // Both are required: dropping either one breaks a different stage of the armv7 build.
+        const prefixes = android.match(/for p in ([^;]+); do/)?.[1].trim().split(/\s+/)
+        expect(prefixes, 'the prefixed-binutils loop is missing').toBeDefined()
+        expect(prefixes).toContain('armv7a-linux-androideabi')
+        expect(prefixes).toContain('arm-linux-androideabi')
+        expect(prefixes).toContain('aarch64-linux-android')
+        expect(prefixes).toContain('i686-linux-android')
+        expect(prefixes).toContain('x86_64-linux-android')
 
         const binutils = android.indexOf('ndk-binutils')
         const build = android.indexOf('tauri:android')
