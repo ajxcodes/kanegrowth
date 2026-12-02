@@ -131,7 +131,15 @@ describe('axiosInstance response interceptor - session clearing (BUG-07)', () =>
         expect(postMock).toHaveBeenCalledWith(
             expect.stringContaining('/auth/refresh'),
             {},
-            { withCredentials: true }
+            {
+                withCredentials: true,
+                // Issue #50: the direct refresh bypasses the instance but still identifies the
+                // build to the server (see `axiosVersionHeaders.test.ts` for the exact header
+                // values driven through the real metadata override).
+                headers: expect.objectContaining({
+                    'X-KG-Api-Version': expect.any(String),
+                }),
+            }
         )
         expect(clientMock).toHaveBeenCalledTimes(1)
         const retriedRequest = clientMock.mock.calls[0][0] as {
@@ -171,7 +179,10 @@ describe('axiosInstance response interceptor - session clearing (BUG-07)', () =>
         expect(postMock).toHaveBeenCalledWith(
             expect.stringContaining('/auth/refresh'),
             {},
-            { withCredentials: true }
+            {
+                withCredentials: true,
+                headers: expect.objectContaining({ 'X-KG-Api-Version': expect.any(String) }),
+            }
         )
         expect(storeRefreshTokenMock).not.toHaveBeenCalled()
     })
@@ -188,7 +199,10 @@ describe('axiosInstance response interceptor - session clearing (BUG-07)', () =>
         expect(postMock).toHaveBeenCalledWith(
             expect.stringContaining('/auth/refresh'),
             { refreshToken: 'stored-rt' },
-            { withCredentials: true }
+            {
+                withCredentials: true,
+                headers: expect.objectContaining({ 'X-KG-Api-Version': expect.any(String) }),
+            }
         )
         expect(storeRefreshTokenMock).toHaveBeenCalledWith('rotated-rt')
         expect(getAccessToken()).toBe('new-access')

@@ -5,6 +5,10 @@ edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "Self-hosted KaneGrowth API & sync server"
 
+[build-dependencies]
+# `clock` only: the build script stamps the binary with an RFC3339 build time (issue #50).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
 [dependencies]
 axum = { version = "0.7", features = ["macros", "multipart"] }
 tokio = { version = "1", features = ["full"] }

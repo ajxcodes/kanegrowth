@@ -26,6 +26,7 @@ import LegalGate from '@features/legal/components/LegalGate'
 import UpdatePrompt from '@platform/pwa/UpdatePrompt'
 import OfflineBanner from '@platform/pwa/OfflineBanner'
 import DesktopUpdatePrompt from '@platform/desktop/DesktopUpdatePrompt'
+import { resolveRuntimeShell } from '@lib/runtimeShell'
 import { isTauriRuntime } from '@lib/isTauri'
 import { isLocalOnlyMode } from '@lib/appMode'
 import { LEGAL_DOCUMENTS } from '@/legal'
@@ -190,7 +191,13 @@ const App = () => {
                 <OfflineBanner />
                 <PostModeRedirect />
                 <AppRoutes />
-                {isTauriRuntime() ? <DesktopUpdatePrompt /> : <UpdatePrompt />}
+                {/* Issue #50: a mobile Tauri shell renders neither updater - the PWA prompt is a
+                    browser concern and the desktop updater plugin cannot run on Android/iOS. */}
+                {(() => {
+                    const shell = resolveRuntimeShell()
+                    if (shell === 'desktop') return <DesktopUpdatePrompt />
+                    return shell === 'web' ? <UpdatePrompt /> : null
+                })()}
                 <Toaster
                     position="top-right"
                     toastOptions={{

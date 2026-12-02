@@ -49,6 +49,12 @@ jobs:
           npm ci
           npm --prefix apps/web ci
 
+      # Issue #50: the root VERSION record is the only hand-edited version source. Drift in any
+      # derived manifest (both package manifests/lockfiles, Tauri/Cargo manifests, Cargo.lock or
+      # the Android versionName fallback) fails the frontend job before anything is built.
+      - name: Version record check
+        run: npm run version:check
+
       - name: Lint
         run: npm run lint
 
@@ -241,29 +247,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Issue #50: the single image keeps serving the SPA + API, but CI must also prove the new
+      # binary-only server target used by `server-release.yml` still builds.
+      - name: Build api-runtime image
+        run: docker build --target api-runtime -t kanegrowth-api:ci .
+
       - name: Build Single Container image
         run: docker build -t kanegrowth:ci .
 
-  auto-tag:
-    name: SemVer Auto-Tag (tag only; release.yml publishes)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint-workflows, frontend, rust, e2e, e2e-standalone, container-build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Run Auto-Tag
-        uses: ajxcodes/auto-tag@v1
-        with:
-          package-json: "true"
-          default-bump: patch
-          tag-prefix: v
-          version-format: standard
-          create-release: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  # Issue #50: the repository-wide auto-tag job is gone. Releases are component-scoped: a
+  # `client-v<client>` tag publishes client artifacts (release.yml) and a `server-v<server>` tag
+  # publishes the API image (server-release.yml). There is deliberately no repository-wide
+  # version; drift between VERSION and every derived manifest is caught by `version:check`
+  # above instead of an automatic `v*` tag.

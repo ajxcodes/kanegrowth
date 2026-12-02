@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { FiRefreshCw } from 'react-icons/fi'
 
-import { isTauriRuntime } from '@lib/isTauri'
+import { isDesktopShell } from '@lib/runtimeShell'
 import {
     checkForDesktopUpdate,
     getInstalledVersion,
@@ -20,7 +20,9 @@ type CheckState =
  * Manual "Check for updates" (V15). `DesktopUpdatePrompt` only runs `check()` once on mount, so a
  * user who keeps the app open for days - or dismissed that prompt - can't re-trigger it without a
  * restart. This panel reuses the same signed-and-verified `checkForDesktopUpdate()` /
- * `installPendingUpdate()` path. Desktop only: renders nothing in the browser/PWA build.
+ * `installPendingUpdate()` path. Desktop only (issue #50): the Tauri updater plugin cannot work
+ * on Android or iOS, so both `isTauriRuntime()` shells render nothing here and the About panel
+ * carries the version evidence instead.
  */
 const DesktopUpdateSettings: React.FC = () => {
     const [installedVersion, setInstalledVersion] = useState<string | null>(null)
@@ -28,7 +30,7 @@ const DesktopUpdateSettings: React.FC = () => {
     const [installing, setInstalling] = useState(false)
 
     useEffect(() => {
-        if (!isTauriRuntime()) return
+        if (!isDesktopShell()) return
         getInstalledVersion()
             .then(setInstalledVersion)
             .catch((error: unknown) => {
@@ -36,7 +38,7 @@ const DesktopUpdateSettings: React.FC = () => {
             })
     }, [])
 
-    if (!isTauriRuntime()) return null
+    if (!isDesktopShell()) return null
 
     const handleCheck = async () => {
         setCheck({ status: 'checking' })

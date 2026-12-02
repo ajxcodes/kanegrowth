@@ -30,6 +30,10 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/mobile.yml'
+    # Issue #50 (AC7): mobile artifacts upload only on a client tag - there is deliberately no
+    # repository-wide `v*` trigger.
+    tags:
+      - 'client-v*'
   workflow_dispatch:
     inputs:
       upload_testflight:
@@ -44,13 +48,16 @@ concurrency:
 jobs:
   # `hashFiles` is only available in step contexts (a job-level `if:` is evaluated before the
   # workspace is checked out), so this preflight publishes the presence of the iOS project as a job
-  # output instead of testing `hashFiles` in `jobs.<job_id>.if`.
+  # output instead of testing `hashFiles` in `jobs.<job_id>.if`. It also allocates the two-digit
+  # same-UTC-day Android build sequence once per workflow (issue #50): a date-keyed cache counter,
+  # never `github.run_number`, passed to the android job as `KG_BUILD_SEQUENCE`.
   preflight:
-    name: Detect the committed iOS project
+    name: Preflight (iOS project + Android build sequence)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       ios_present: ${{ steps.detect.outputs.ios_present }}
+      sequence: ${{ steps.allocate.outputs.sequence }}
     steps:
       - uses: actions/checkout@v4
 
@@ -66,8 +73,39 @@ jobs:
             echo "Skipping the iOS jobs: apps/web/src-tauri/gen/apple has not been committed yet."
           fi
 
+      - name: Compute the UTC date key
+        id: date
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the same-day sequence counter
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: android-build-sequence
+          key: kg-android-build-sequence-${{ steps.date.outputs.day }}
+          restore-keys: |
+            kg-android-build-sequence-
+
+      - name: Allocate a monotonically increasing same-day sequence
+        id: allocate
+        run: |
+          set -euo pipefail
+          previous="$(cat android-build-sequence 2>/dev/null || echo 0)"
+          case "$previous" in
+            ''|*[!0-9]*) previous=0 ;;
+          esac
+          sequence=$((previous + 1))
+          if [ "$sequence" -gt 99 ]; then
+            echo "::error::more than 100 Android builds allocated on ${{ steps.date.outputs.day }} (sequence cap 99)"
+            exit 1
+          fi
+          echo "$sequence" > android-build-sequence
+          echo "sequence=$sequence" >> "$GITHUB_OUTPUT"
+          echo "Allocated Android build sequence $sequence for $(date -u +%Y-%m-%d)"
+
   android:
     name: Android APK (signed when secrets are present)
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -75,6 +113,9 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # Issue #50: the `yyMMddNN` versionCode sequence allocated by the preflight job.
+      KG_BUILD_SEQUENCE: ${{ needs.preflight.outputs.sequence }}
+      KG_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
 

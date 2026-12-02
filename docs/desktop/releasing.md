@@ -5,29 +5,39 @@ three operating systems and publishes them to one GitHub Release.
 
 ## Version and tag flow
 
-The version is single-sourced across:
+The version is single-sourced from the root `VERSION` record (issue #50 — see
+[docs/versioning.md](../versioning.md)):
 
-| File | Field |
-|---|---|
-| `package.json` (repository root) | `version` |
-| `apps/web/src-tauri/tauri.conf.json` | `version` |
-| `apps/web/src-tauri/Cargo.toml` | `[package] version` |
-
-All three must agree, and the release tag is `v<version>` (for example `v0.1.0`). The `prepare`
-job fails if the dispatched tag does not match the Tauri bundle version.
-
-On a push to `main`, the `auto-tag` job in `.github/workflows/ci.yml` creates the SemVer tag but
-**does not** create a GitHub Release (`create-release: false`). The release workflow is the only
-publisher. If auto-tag is unavailable, create the tag manually:
-
-```bash
-git tag -a v0.1.0 -m "KaneGrowth v0.1.0"
-git push origin v0.1.0
+```
+client=0.1.0
+server=0.1.0
+api=1
 ```
 
-The `push: tags: ['v*']` trigger then starts the release automatically. You can also dispatch it
+`npm run version:sync` derives the root and web `package.json` files, both lockfiles,
+`tauri.conf.json`, both component `Cargo.toml` files, the `kanegrowth`/`kanegrowth-api`
+`Cargo.lock` entries and the Android `versionName` fallback. `npm run version:check` fails CI on
+any drift.
+
+A desktop release is tagged `client-v<client>` (for example `client-v0.1.0`). There is no
+repository-wide `v*` tag and no auto-tag job anymore: a server release is tagged
+`server-v<server>` separately (see `.github/workflows/server-release.yml`) and never creates a
+GitHub Release — the desktop updater reads `releases/latest/download/latest.json`, so the
+GitHub `latest` release belongs to client artifacts only. The `prepare` job fails if the
+dispatched tag does not match `VERSION.client`.
+
+Create the tag manually after `version:sync` and pushing:
+
+```bash
+git tag -a client-v0.1.0 -m "KaneGrowth client v0.1.0"
+git push origin client-v0.1.0
+```
+
+The `push: tags: ['client-v*']` trigger then starts the release automatically. You can also dispatch it
 manually from **Actions → Desktop Release → Run workflow** with the `tag` input (for example
-`v0.1.0`); the tag must already exist.
+`client-v0.1.0`); the tag must already exist. A client-only change means only `client` moved in
+`VERSION`, so only this workflow (and `mobile.yml`) republishes; the server keeps its version
+and image.
 
 ## What the pipeline produces
 
@@ -52,7 +62,7 @@ manually from **Actions → Desktop Release → Run workflow** with the `tag` in
 ## Verifying a release
 
 ```bash
-TAG=v0.1.0
+TAG=client-v0.1.0
 mkdir -p /tmp/kanegrowth-assets
 gh release download "$TAG" --dir /tmp/kanegrowth-assets
 (cd /tmp/kanegrowth-assets && sha256sum -c SHA256SUMS.txt)

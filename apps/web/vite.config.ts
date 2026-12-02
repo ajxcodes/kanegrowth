@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from 'node:url'
+import { execFileSync } from 'node:child_process'
 
 import { loadEnv, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
@@ -6,6 +7,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { isNativeShellMode, isStandaloneMode } from './src/lib/buildMode'
+import { createClientBuildMetadata, readVersionRecord } from './scripts/version.mjs'
 
 // RF1: single source for the path aliases (was duplicated in the now-deleted vitest.config.ts).
 // Ordered specific-first so `@shared/x` / `@ui/x` never fall through to the bare `@` → src rule.
@@ -93,12 +95,57 @@ export const standaloneCspPlugin = (): Plugin => ({
             .replace("img-src 'self' data:;", "img-src 'self' data: blob:;"),
 })
 
+/**
+ * Issue #50: every build gets ONE immutable metadata snapshot (`__KG_BUILD_METADATA__`), baked in
+ * by `define` so no runtime API can rewrite the client version. Channel selection is explicit:
+ * `KG_BUILD_CHANNEL=release` or an ordinary production Vite build is `release` (clean semver);
+ * Vite development is `dev`; the Tauri native hook reports `TAURI_ENV_DEBUG=true`, which yields
+ * `debug` (`client+debug.shortSha.yyyymmdd`). Platform/arch come from the Tauri env in native
+ * hooks and are resolved by the navigator fallback in `src/lib/buildMetadata.ts` for web builds.
+ */
+const resolveBuildMetadata = (mode: string, command: string, env: Record<string, string>) => {
+    const record = readVersionRecord()
+    const explicitChannel = env.KG_BUILD_CHANNEL
+    const channel =
+        explicitChannel ??
+        (env.TAURI_ENV_DEBUG === 'true' ? 'debug' : command === 'serve' ? 'dev' : 'release')
+
+    let commit = env.KG_BUILD_COMMIT || env.GITHUB_SHA || ''
+    if (!commit) {
+        try {
+            commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+                cwd: fileURLToPath(new URL('.', import.meta.url)),
+                encoding: 'utf8',
+            }).trim()
+        } catch {
+            commit = 'unknown'
+        }
+    }
+
+    let buildTime = env.KG_BUILD_TIME || ''
+    if (!buildTime && env.SOURCE_DATE_EPOCH && /^\d+$/.test(env.SOURCE_DATE_EPOCH)) {
+        buildTime = new Date(Number(env.SOURCE_DATE_EPOCH) * 1000).toISOString()
+    }
+    if (!buildTime) buildTime = new Date().toISOString()
+
+    return createClientBuildMetadata({
+        client: record.client,
+        channel: channel as 'release' | 'debug' | 'dev',
+        commit,
+        buildTime,
+        platform: env.TAURI_ENV_PLATFORM ?? '',
+        arch: env.TAURI_ENV_ARCH ?? '',
+        api: record.api,
+    })
+}
+
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
     const env = loadEnv(mode, process.cwd(), '')
     const captchaEnabled = env.VITE_CAPTCHA_ENABLED === 'true'
     const nativeShell = isNativeShellMode(mode)
     const standalone = isStandaloneMode(mode)
+    const buildMetadata = resolveBuildMetadata(mode, command, env)
 
     return {
   // Tauri-recommended dev-server settings (https://v2.tauri.app/start/frontend/vite/):
@@ -167,6 +214,9 @@ export default defineConfig(({ mode }) => {
   ],
   resolve: {
     alias: ALIASES,
+  },
+  define: {
+    __KG_BUILD_METADATA__: JSON.stringify(buildMetadata),
   },
   optimizeDeps: {
     // Vite's dep pre-bundler rewrites this package's internal

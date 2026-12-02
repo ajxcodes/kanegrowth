@@ -93,6 +93,16 @@ The first build compiles SQLCipher + OpenSSL and can take 10-20 minutes.
 | `npm --prefix apps/web run tauri:android -- build` | Release APK + AAB |
 | `npm --prefix apps/web run tauri:ios -- dev` | Run on an iOS simulator/device |
 | `npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign` | Simulator `.app` |
+| `./apps/web/scripts/build-android-debug.sh` | Debug APK with the full stamped version (no hand-exported environment) |
+
+`tauri:android` is implemented by `apps/web/scripts/tauri-android.mjs` (issue #50): it derives
+`versionName` from the root `VERSION` record (clean semver for release builds, the
+`client+<channel>.<shortSha>.<yyyymmdd>` stamp for debug builds) and allocates a strictly
+increasing `yyMMddNN` `versionCode` from the previous generated `tauri.properties`, an explicit
+`KG_BUILD_SEQUENCE` (00..99), or UTC midnight rollover. At most 100 builds per UTC day are
+allowed and the format is only defined through 2099 — see
+[docs/versioning.md](../versioning.md). Both values are written to a temporary merged config, so
+no hand-edited file changes.
 
 `tauri.android.conf.json` / `tauri.ios.conf.json` point `beforeBuildCommand` at
 `npm run build:mobile`, so a mobile build never runs the desktop entrypoint. The demo artefact is

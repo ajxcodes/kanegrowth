@@ -4,13 +4,16 @@
 
 | Job (required check name) | Scope |
 |---|---|
-| `Frontend Lint, Typecheck, Unit Tests & Build` | ESLint, `tsc --noEmit`, Vitest (incl. the CI-workflow guard), standalone bundle build |
+| `Frontend Lint, Typecheck, Unit Tests & Build` | version record check, ESLint, `tsc --noEmit`, Vitest (incl. the CI-workflow guard), standalone bundle build |
 | `Rust Workspace Check & SQLCipher Tests` | fmt, clippy, `cargo check`, `cargo test --workspace`, architecture tests |
-| `Playwright E2E (Desktop & Mobile)` | compose stack + `apps/web/e2e/auth-sync.spec.ts` against the real API |
+| `Playwright E2E (Desktop & Mobile)` | compose stack + `apps/web/e2e/*.spec.ts` against the real API |
 | `Playwright E2E Standalone Suites (Desktop & Mobile)` | every `e2e/*.spec.ts` against the standalone bundle |
-| `Container Build (Single Image)` | `docker build` |
+| `Container Build (Single Image)` | `docker build` (single image + `api-runtime` server target) |
 | `Android APK` (mobile) | `.github/workflows/mobile.yml` builds a signed APK/AAB on `ubuntu-latest`; **not a required check yet** |
 | `iOS simulator build` (mobile) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-14`; **not a required check yet** |
+
+The frontend job starts with `npm run version:check`: every derived manifest must agree with the
+root `VERSION` record (see [docs/versioning.md](versioning.md)) before anything is built.
 
 ## Real feature E2E suites
 
@@ -21,6 +24,8 @@
 - `e2e/branding.spec.ts` — theme-aware logo/wordmark and zero horizontal overflow (#10)
 - `e2e/analytics.spec.ts` — analytics suite, drill-down, saved views, light/dark (#3)
 - `e2e/standalone-demo-data.spec.ts` — demo data clear/reset (#4)
+- `e2e/version.spec.ts` — the standalone About panel reports the exact `VERSION.client` and
+  `Server: not connected`, and fails if `/version` is ever requested (#50)
 
 A new `e2e/*.spec.ts` is picked up automatically on both projects; no workflow edit is needed.
 CSV/OFX import, recurring bills and offline relaunch smoke specs will therefore join the required
@@ -60,7 +65,25 @@ Repository settings → Branches → `main` → *Require status checks to pass b
 - `Playwright E2E Standalone Suites (Desktop & Mobile)`
 
 Both are emitted by `.github/workflows/ci.yml` on every `pull_request` targeting `main`,
-`phase/*` or `feature/*`. `auto-tag` also `needs` them, so a red E2E suite blocks a release.
+`phase/*` or `feature/*`. There is no auto-tag job anymore (issue #50): releases are
+component-scoped `client-v*` / `server-v*` tags, and a red E2E suite still blocks the merge.
+
+## Version-paired e2e
+
+The compose job builds the whole stack from one commit and `apps/web/e2e/version.spec.ts`
+asserts the pair at runtime: the About panel's client version, the `/version` server version and
+the contract window all match the root `VERSION` record. Locally (or to prove the same-commit
+pairing without the full suite) run:
+
+```bash
+bash apps/web/scripts/test-version-compose.sh
+```
+
+The script builds both sides with the test keypair and matching `KG_BUILD_COMMIT`/`KG_BUILD_TIME`,
+waits for health, runs only `apps/web/e2e/version.spec.ts`, and tears down its own compose
+project. The standalone equivalent (`npx playwright test e2e/version.spec.ts
+--project=Desktop --project=Mobile` after `npm run build`) asserts `Server: not connected` and
+that no `/version` request ever leaves the app.
 
 ## Running locally
 

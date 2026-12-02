@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { FiDownloadCloud, FiX } from 'react-icons/fi'
-import { isTauriRuntime } from '@lib/isTauri'
 import { checkForDesktopUpdate, installPendingUpdate } from './updater'
+import { isDesktopShell } from '@lib/runtimeShell'
 import { BRAND } from '@lib/brand'
 
 /**
  * Desktop counterpart to `pwa/UpdatePrompt.tsx` - checks the Tauri updater endpoint once on mount
- * and offers to download, install and relaunch. Renders nothing outside the Tauri shell, so it's
- * safe to mount unconditionally alongside the PWA prompt (see `App.tsx`, which picks one or the
- * other based on `isTauriRuntime()`).
+ * and offers to download, install and relaunch. Renders nothing outside the desktop shell
+ * (issue #50): a mobile Tauri build neither checks nor renders an update action, so this is
+ * gated on `isDesktopShell()` rather than the broader `isTauriRuntime()`.
  */
 const DesktopUpdatePrompt: React.FC = () => {
   const [available, setAvailable] = useState(false)
@@ -17,7 +17,7 @@ const DesktopUpdatePrompt: React.FC = () => {
   const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
-    if (!isTauriRuntime()) return
+    if (!isDesktopShell()) return
     checkForDesktopUpdate()
       .then((result) => {
         if (result.available) {
