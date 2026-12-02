@@ -15,7 +15,7 @@ const OfflineBanner: React.FC = () => {
     return (
         <div
             role="status"
-            className="fixed top-0 inset-x-0 z-[70] flex items-center justify-center gap-2 bg-warning px-4 py-2 text-xs font-semibold text-page"
+            className="fixed top-[var(--kg-safe-top)] inset-x-0 z-[70] flex items-center justify-center gap-2 bg-warning px-4 py-2 text-xs font-semibold text-page"
         >
             <FiWifiOff size={14} />
             You&apos;re offline. Some features are unavailable until you reconnect.

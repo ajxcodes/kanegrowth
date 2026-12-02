@@ -25,8 +25,19 @@ newest_dir() {
 export PATH="$HOME/.cargo/bin:$PATH"
 command -v cargo >/dev/null 2>&1 || fail "cargo is not on PATH; install Rust (https://rustup.rs)"
 command -v rustup >/dev/null 2>&1 || fail "rustup is not on PATH; install Rust (https://rustup.rs)"
-if ! rustup target list --installed | grep -qx 'aarch64-linux-android'; then
-    fail "missing Rust target aarch64-linux-android; run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android"
+
+# Optional ABI argument: defaults to the release ABI so every existing caller keeps working, and
+# `x86_64` lets a KVM emulator run the exact build under test (issue #48).
+abi="${1:-aarch64}"
+case "$abi" in
+    aarch64) rust_target=aarch64-linux-android ;;
+    armv7) rust_target=armv7-linux-androideabi ;;
+    i686) rust_target=i686-linux-android ;;
+    x86_64) rust_target=x86_64-linux-android ;;
+    *) fail "unknown Android ABI '$abi'; expected one of aarch64, armv7, i686, x86_64" ;;
+esac
+if ! rustup target list --installed | grep -qx "$rust_target"; then
+    fail "missing Rust target $rust_target; run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android"
 fi
 
 # --- Android SDK / NDK / build-tools ----------------------------------------------------------
@@ -82,4 +93,4 @@ echo "build-android-debug: NDK_HOME=$NDK_HOME"
 echo "build-android-debug: JAVA_HOME=$JAVA_HOME"
 echo "build-android-debug: binutils=$binutils_dir"
 
-exec npm --prefix apps/web run tauri:android -- build --apk --debug --target aarch64
+exec npm --prefix apps/web run tauri:android -- build --apk --debug --target "$abi"

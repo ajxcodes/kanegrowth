@@ -47,6 +47,27 @@ artefact.
 7. **Reset restores exactly once.** Settings → Reset demo data: the canonical household returns
    once, and a further restart still shows one copy.
 
+## System bars and insets (issue #48)
+
+The Android shell is edge-to-edge, so the app's own header starts at the top of the window. The
+native layer measures the status bar, navigation bar and display cutout and publishes them as CSS
+pixels; the web layer pads the shell from those values. Check the measurement first:
+
+```bash
+adb logcat -s KaneGrowthInsets:I
+```
+
+Each changed measurement logs the JSON the web layer receives, for example
+`{"top":24,"right":0,"bottom":48,"left":0}`.
+
+1. **Portrait:** the header (hamburger, brand, bell, Docs) is entirely below the status bar and the
+   hamburger opens the navigation drawer, whose workspace switcher and user row are also clear.
+2. **Landscape:** rotate the device; the header is still below the status bar, and on a cutout
+   device no header control is drawn inside the cutout.
+3. **3-button navigation:** switch the system navigation mode to 3-button; the last row of a long
+   transaction list scrolls clear above the navigation bar.
+4. **Gesture navigation:** switch back; the last row stays clear of the gesture area.
+
 ## Linux-only host: KVM emulator path
 
 No physical device is required. Create/start an x86_64 AVD (for example `kg27`, KVM-accelerated),
