@@ -39,8 +39,8 @@ const stubToolchain = (): { home: string; path: string } => {
     return { home, path: `${bin}:${process.env.PATH ?? ''}` }
 }
 
-const runScript = (env: Record<string, string | undefined>) =>
-    spawnSync('bash', [script], { encoding: 'utf8', env })
+const runScript = (env: Record<string, string | undefined>, ...args: string[]) =>
+    spawnSync('bash', [script, ...args], { encoding: 'utf8', env })
 
 describe('build-android-debug.sh prerequisite failures', () => {
     it('names the missing NDK when the SDK exists without ndk/', () => {
@@ -62,5 +62,16 @@ describe('build-android-debug.sh prerequisite failures', () => {
 
         expect(result.status).not.toBe(0)
         expect(result.stderr).toContain(`no Android build-tools under ${sdk}/build-tools`)
+    })
+})
+
+describe('build-android-debug.sh ABI selection', () => {
+    it('names the missing Rust target for the requested ABI', () => {
+        const { home, path } = stubToolchain()
+
+        const result = runScript({ ...process.env, HOME: home, PATH: path }, 'x86_64')
+
+        expect(result.status).not.toBe(0)
+        expect(result.stderr).toContain('missing Rust target x86_64-linux-android')
     })
 })

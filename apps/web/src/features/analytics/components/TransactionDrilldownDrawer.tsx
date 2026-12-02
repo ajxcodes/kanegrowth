@@ -40,7 +40,7 @@ const TransactionDrilldownDrawer: React.FC<TransactionDrilldownDrawerProps> = ({
       data-testid="drilldown-drawer"
       className="fixed inset-0 z-50 flex justify-end bg-black/50"
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-border bg-bg-secondary shadow-2xl">
+      <div className="flex h-full w-full max-w-md flex-col border-l border-border bg-bg-secondary shadow-2xl kg-safe-pad-x kg-safe-pad-y">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-text-primary">{title}</h2>

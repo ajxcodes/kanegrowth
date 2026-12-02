@@ -339,9 +339,9 @@ const DashboardLayout: React.FC = () => {
     )
 
     return (
-        <div className="min-h-screen bg-page text-text-primary flex">
+        <div className="min-h-screen bg-page text-text-primary flex kg-safe-pad-x kg-safe-pad-bottom">
             {/* Desktop sidebar */}
-            <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:h-screen border-r border-border-subtle bg-elevated bg-gradient-to-b from-elevated to-bg-secondary">
+            <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:h-screen border-r border-border-subtle bg-elevated bg-gradient-to-b from-elevated to-bg-secondary kg-safe-pad-y lg:left-[var(--kg-safe-left)]">
                 {sidebarContent}
             </aside>
 
@@ -354,7 +354,7 @@ const DashboardLayout: React.FC = () => {
                         aria-label="Close navigation"
                         onClick={closeMobile}
                     />
-                    <aside className="relative z-50 flex h-full w-64 flex-col border-r border-border-subtle bg-elevated bg-gradient-to-b from-elevated to-bg-secondary">
+                    <aside className="relative z-50 flex h-full w-64 flex-col border-r border-border-subtle bg-elevated bg-gradient-to-b from-elevated to-bg-secondary kg-safe-pad-x kg-safe-pad-y">
                         {sidebarContent}
                     </aside>
                 </div>
@@ -362,7 +362,7 @@ const DashboardLayout: React.FC = () => {
 
             {/* Main content */}
             <div className="flex-1 lg:pl-64 min-w-0">
-                <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border-subtle glass px-4 py-3 lg:px-8">
+                <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border-subtle glass px-4 pb-3 kg-safe-header lg:px-8">
                     <div className="flex items-center gap-3 min-w-0">
                         <button
                             type="button"
