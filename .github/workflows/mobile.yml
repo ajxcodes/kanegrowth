@@ -89,15 +89,44 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
+      # ubuntu-latest already ships the Android SDK, so this uses that installation directly.
+      # `android-actions/setup-android@v3` must not be used: it installs the `tools` package by
+      # default, and `tools` no longer exists in Google's SDK repository, so the job dies with
+      # `Failed to find package 'tools'` before any of our own steps run.
       - name: Install the Android SDK/NDK the project pins
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          : "${ANDROID_HOME:=/usr/local/lib/android/sdk}"
+          export ANDROID_HOME
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
-      # `android-actions/setup-android@v3` only puts cmdline-tools and platform-tools on PATH, so
-      # the signature check below would otherwise fail with `command not found` on ubuntu-latest.
+          # The runner ships `cmdline-tools/<version>` (e.g. 16.0), not `latest`, so fall back to
+          # the first sdkmanager found rather than assuming the `latest` symlink exists.
+          # `-print -quit` avoids a pipe: under `-o pipefail` a SIGPIPE from `head` would abort.
+          # `|| true` keeps a missing cmdline-tools directory from tripping `set -e` before the
+          # explicit error below.
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+          fi
+          if [ -z "$SDKMGR" ] || [ ! -x "$SDKMGR" ]; then
+            echo "No sdkmanager found under $ANDROID_HOME/cmdline-tools" >&2
+            exit 1
+          fi
+
+          # GitHub runs this with `bash -e -o pipefail`, so a SIGPIPE from `yes` must not fail the
+          # step once sdkmanager has read what it needs.
+          yes | "$SDKMGR" --licenses > /dev/null || true
+
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"
+
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+            echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973"
+          } >> "$GITHUB_ENV"
+
+      # The runner's SDK is not on PATH by default, so the signature check below would otherwise
+      # fail with `command not found` on ubuntu-latest.
       - name: Put the Android build-tools on PATH
         run: echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
 
@@ -254,7 +283,22 @@ jobs:
           security import "$RUNNER_TEMP/ios.p12" -k "$KEYCHAIN" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -k "" "$KEYCHAIN"
           # Make the imported identity visible to codesign/altool as well as the login keychain.
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          # `-s` takes several keychain paths, so the existing list must stay split into separate
+          # arguments: an array keeps that behaviour without shellcheck's SC2046. A read loop
+          # (not `mapfile`) builds it because the macOS runner's default bash is Apple's 3.2.
+          #
+          # `security list-keychains -d user` prints each path indented and quoted
+          # (`    "/Users/…/login.keychain-db"`), so the parse must strip both: `tr -d '"'` removes
+          # the quotes and `read` **without** `IFS=` trims the surrounding whitespace. Re-adding
+          # `IFS=` here would hand `-s` arguments with four leading spaces, which are not keychain
+          # paths (the unquoted `$(…)` this replaced only worked because word splitting trimmed).
+          existing_keychains=()
+          while read -r existing; do
+            if [ -n "$existing" ]; then
+              existing_keychains+=("$existing")
+            fi
+          done < <(security list-keychains -d user | tr -d '"')
+          security list-keychains -d user -s "$KEYCHAIN" "${existing_keychains[@]}"
           security default-keychain -d user -s "$KEYCHAIN"
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
           echo "$IOS_MOBILE_PROVISION" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/kanegrowth.mobileprovision"

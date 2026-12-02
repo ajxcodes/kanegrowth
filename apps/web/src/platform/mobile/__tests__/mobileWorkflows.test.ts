@@ -35,8 +35,24 @@ describe('mobile workflow', () => {
         expect(android).toContain('actions/upload-artifact@v4')
         expect(android).toContain('if-no-files-found: error')
 
-        // `android-actions/setup-android@v3` does not put build-tools on PATH, so the signature
-        // check would be `command not found` and a signed run would never reach the upload.
+        // `android-actions/setup-android@v3` installs the now-removed `tools` SDK package and aborts
+        // the job, so the runner's preinstalled SDK is used directly: licences accepted with `yes`,
+        // the pinned packages installed through an explicitly located `sdkmanager`, and the paths
+        // persisted for the later NDK/binutils/apksigner steps.
+        expect(android).not.toContain('uses: android-actions/setup-android')
+        expect(android).toContain('/usr/local/lib/android/sdk')
+        expect(android).toContain('ANDROID_SDK_ROOT')
+        expect(android).toContain('cmdline-tools/latest/bin/sdkmanager')
+        expect(android).toContain("*/bin/sdkmanager")
+        expect(android).toContain('--licenses')
+        expect(android).toContain('"$SDKMGR"')
+        for (const pkg of ['platforms;android-36', 'build-tools;36.0.0', 'ndk;27.0.12077973']) {
+            expect(android).toContain(pkg)
+        }
+        expect(android).toContain('NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973')
+
+        // The runner's SDK is not on PATH, so build-tools is exported for the signature check and
+        // the upload below; without it a signed run would stop at `command not found`.
         const buildToolsPath = android.indexOf('build-tools/36.0.0" >> "$GITHUB_PATH"')
         const buildToolsExport = android.indexOf('$ANDROID_HOME/build-tools/36.0.0')
         expect(buildToolsExport).toBeGreaterThan(-1)
@@ -113,5 +129,30 @@ describe('mobile workflow', () => {
         expect(testflight).toContain('AuthKey_${APPLE_API_KEY_ID}.p8')
         expect(testflight).toContain('chmod 0600')
         expect(testflight).toContain('security list-keychains -d user -s "$KEYCHAIN"')
+    })
+
+    it('trims the keychain paths that security prints indented and quoted', () => {
+        const testflight = jobSection('ios-testflight')
+
+        const start = testflight.indexOf('existing_keychains=()')
+        const end = testflight.indexOf('security list-keychains -d user -s')
+        expect(start, 'the existing-keychain parse is missing').toBeGreaterThan(-1)
+        expect(end).toBeGreaterThan(start)
+        const parse = testflight.slice(start, end)
+
+        // `security list-keychains -d user` prints `    "/Users/…/login.keychain-db"`: indented and
+        // quoted. `tr` removes the quotes, but `IFS= read -r` disables `read`'s whitespace trimming,
+        // so the array kept four leading spaces and `-s` received paths that are not keychain paths.
+        // The parse must trim: `read` **without** `IFS=` strips the surrounding whitespace.
+        expect(parse).toMatch(/\bwhile read -r /)
+        expect(parse).not.toMatch(/\bIFS=/)
+        expect(parse).toMatch(/\| tr -d ['"]/)
+        expect(parse).toContain('security list-keychains -d user')
+
+        // `-s` takes several paths, so the list must stay split into one argument per keychain.
+        expect(testflight).toContain(
+            'security list-keychains -d user -s "$KEYCHAIN" "${existing_keychains[@]}"'
+        )
+        expect(testflight).not.toContain('$(security list-keychains -d user | tr -d')
     })
 })
