@@ -1,2 +1,11 @@
 /target/
-gen/
+# Tauri regenerates the ACL/capability schemas; they are build output, not source input.
+/gen/schemas
+
+# The Android/iOS native projects are committed, but their secrets and build output are not.
+gen/android/keystore.properties
+gen/android/.gradle/
+gen/android/app/build/
+gen/apple/build/
+gen/apple/Pods/
+gen/apple/**/xcuserdata/

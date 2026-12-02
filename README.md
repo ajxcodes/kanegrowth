@@ -85,6 +85,16 @@ Desktop installers are built by the tag-driven matrix in `.github/workflows/rele
 - [Releasing](docs/desktop/releasing.md)
 - [Release signing](docs/desktop/release-signing.md)
 
+## Mobile apps (Android & iOS)
+
+Android APK/AAB and iOS simulator builds come from the Tauri v2 native projects: the Android
+project in `apps/web/src-tauri/gen/android` is committed, and the iOS project under
+`gen/apple` follows in #46. `.github/workflows/mobile.yml` builds them (the TestFlight upload is a
+manual `workflow_dispatch` step). These jobs are **not required checks yet**.
+
+- [Building the mobile app](docs/mobile/building-the-mobile-app.md)
+- [Device smoke checklist](docs/mobile/device-smoke-checklist.md)
+
 Installers are **unsigned** until the Apple Developer ID/notarization and Windows Authenticode
 secrets are provisioned; each release records that state in `SIGNING-STATUS.txt`. The `/download`
 page shows a coming-soon state until the first KaneGrowth release is published.

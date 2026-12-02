@@ -15,7 +15,7 @@
 //! access-token TTL / won't restore offline on that machine, which is the pre-fix behaviour.
 //! Nothing here ever falls back to plaintext storage.
 
-use keyring::{Entry, Error as KeyringError};
+use crate::secret_store;
 
 // NOTE: The keychain service / account were renamed during the rebrand (previous values were the
 // pre-rebrand app identifier and `<old-brand>_refresh_token`). Dropping any pre-rebrand sessions on
@@ -37,14 +37,6 @@ const LOCK_VERIFIER_ACCOUNT: &str = "kanegrowth_lock_verifier";
 /// Issue #43: the app-lock configuration entry (configured flag, inactivity window, PIN flag).
 const LOCK_CONFIG_ACCOUNT: &str = "kanegrowth_lock_config";
 
-fn entry() -> Result<Entry, String> {
-    Entry::new(SERVICE, REFRESH_TOKEN_ACCOUNT).map_err(|e| e.to_string())
-}
-
-fn grant_entry() -> Result<Entry, String> {
-    Entry::new(SERVICE, OFFLINE_GRANT_ACCOUNT).map_err(|e| e.to_string())
-}
-
 /// SEC-42: the app-lock entries are addressed by a fixed allow-list, never by a caller-supplied
 /// account name. The webview picks a logical kind; Rust decides which fixed entry that names.
 fn lock_account(kind: &str) -> Result<&'static str, String> {
@@ -55,87 +47,58 @@ fn lock_account(kind: &str) -> Result<&'static str, String> {
     }
 }
 
-fn lock_entry(kind: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, lock_account(kind)?).map_err(|e| e.to_string())
-}
-
 /// Store (or overwrite) the desktop refresh token in the OS keychain.
 #[tauri::command]
 pub fn keychain_set(value: String) -> Result<(), String> {
-    entry()?.set_password(&value).map_err(|e| e.to_string())
+    secret_store::write(SERVICE, REFRESH_TOKEN_ACCOUNT, &value).map_err(|e| e.to_string())
 }
 
 /// Read the stored refresh token, or `None` when there is no such entry.
 #[tauri::command]
 pub fn keychain_get() -> Result<Option<String>, String> {
-    match entry()?.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(KeyringError::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::read(SERVICE, REFRESH_TOKEN_ACCOUNT).map_err(|e| e.to_string())
 }
 
 /// Delete the stored refresh token. A missing entry is treated as success (idempotent).
 #[tauri::command]
 pub fn keychain_delete() -> Result<(), String> {
-    match entry()?.delete_credential() {
-        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::delete(SERVICE, REFRESH_TOKEN_ACCOUNT).map_err(|e| e.to_string())
 }
 
 /// Store (or overwrite) the server-signed offline session grant in the OS keychain.
 #[tauri::command]
 pub fn offline_grant_set(value: String) -> Result<(), String> {
-    grant_entry()?
-        .set_password(&value)
-        .map_err(|e| e.to_string())
+    secret_store::write(SERVICE, OFFLINE_GRANT_ACCOUNT, &value).map_err(|e| e.to_string())
 }
 
 /// Read the stored offline session grant, or `None` when there is no such entry.
 #[tauri::command]
 pub fn offline_grant_get() -> Result<Option<String>, String> {
-    match grant_entry()?.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(KeyringError::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::read(SERVICE, OFFLINE_GRANT_ACCOUNT).map_err(|e| e.to_string())
 }
 
 /// Delete the stored offline session grant. A missing entry is treated as success (idempotent).
 #[tauri::command]
 pub fn offline_grant_delete() -> Result<(), String> {
-    match grant_entry()?.delete_credential() {
-        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::delete(SERVICE, OFFLINE_GRANT_ACCOUNT).map_err(|e| e.to_string())
 }
 
 /// Store (or overwrite) one of the fixed app-lock entries in the OS keychain.
 #[tauri::command]
 pub fn secure_store_set(kind: String, value: String) -> Result<(), String> {
-    lock_entry(&kind)?
-        .set_password(&value)
-        .map_err(|e| e.to_string())
+    secret_store::write(SERVICE, lock_account(&kind)?, &value).map_err(|e| e.to_string())
 }
 
 /// Read one of the fixed app-lock entries, or `None` when there is no such entry.
 #[tauri::command]
 pub fn secure_store_get(kind: String) -> Result<Option<String>, String> {
-    match lock_entry(&kind)?.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(KeyringError::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::read(SERVICE, lock_account(&kind)?).map_err(|e| e.to_string())
 }
 
 /// Delete one of the fixed app-lock entries. A missing entry is treated as success (idempotent).
 #[tauri::command]
 pub fn secure_store_delete(kind: String) -> Result<(), String> {
-    match lock_entry(&kind)?.delete_credential() {
-        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    secret_store::delete(SERVICE, lock_account(&kind)?).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -175,5 +138,15 @@ mod tests {
                 "{rejected:?} must not resolve to a keychain entry"
             );
         }
+    }
+
+    /// TR-25: every entry goes through the platform selector, so the refresh token and app-lock
+    /// entries persist on Android instead of landing in `keyring`'s in-memory mock.
+    #[test]
+    fn keychain_entries_go_through_the_platform_secret_store() {
+        let source = include_str!("keychain.rs");
+        assert!(source.contains("secret_store::"));
+        let forbidden = ["keyring", "::", "Entry"].concat();
+        assert!(!source.contains(&forbidden));
     }
 }

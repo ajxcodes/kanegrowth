@@ -21,7 +21,6 @@ analytics-domain = { path = "../../../crates/analytics-domain" }
 analytics-sqlite = { path = "../../../crates/analytics-sqlite" }
 tauri = { version = "2", features = ["devtools"] }
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # BUG-27: hand external URLs (docs site, GitHub, installer downloads) to the OS default browser —
 # a Tauri webview silently no-ops `target="_blank"` / `window.open`, so without this there is no
@@ -54,3 +53,12 @@ getrandom = "0.2"
 # macOS Keychain, Linux Secret Service). `crypto-rust` keeps the Secret Service backend pure
 # Rust so it doesn't pull a second OpenSSL linkage alongside SQLCipher's vendored one.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+# Issue #27: the auto-updater is a desktop concern (mobile clients are distributed through their
+# own stores or sideloading). Keeping the crate out of the Android/iOS dependency graph is what
+# makes the plan's "the mobile build neither compiles nor initialises the updater" literal true;
+# `lib.rs` additionally gates the registration with `#[cfg(desktop)]`, and the `updater:default`
+# capability is limited to the desktop platforms so ACL resolution never looks for a plugin the
+# mobile graph does not contain.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
