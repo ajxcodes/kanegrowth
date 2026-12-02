@@ -1,0 +1,290 @@
+name: Mobile Builds
+
+# Issue #27: native Android APK/AAB and iOS simulator builds from the Tauri v2 shell.
+# This is intentionally separate from `ci.yml`: the heavy Android/iOS toolchains should not run on
+# every PR, and it is not a required check yet (see docs/testing.md).
+#
+# `paths:` is a deliberate superset of the plan's `apps/web/**` + `crates/**` list: `shared/**` is
+# imported by the web bundle, so a change there must rebuild the mobile artifacts too.
+#
+# `apps/web/src-tauri/gen/apple` is produced by `tauri ios init` on a macOS + Xcode host and is not
+# committed yet (see docs/mobile/building-the-mobile-app.md). The `preflight` job publishes whether
+# that tree is present so the iOS jobs skip cleanly instead of failing every mobile-touching PR.
+
+on:
+  pull_request:
+    branches: [main, 'phase/*', 'feature/*']
+    paths:
+      - 'apps/web/**'
+      - 'crates/**'
+      - 'shared/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/mobile.yml'
+  push:
+    branches: [main, 'phase/*']
+    paths:
+      - 'apps/web/**'
+      - 'crates/**'
+      - 'shared/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+    inputs:
+      upload_testflight:
+        description: 'Upload the signed iOS build to TestFlight (requires Apple secrets)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # `hashFiles` is only available in step contexts (a job-level `if:` is evaluated before the
+  # workspace is checked out), so this preflight publishes the presence of the iOS project as a job
+  # output instead of testing `hashFiles` in `jobs.<job_id>.if`.
+  preflight:
+    name: Detect the committed iOS project
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios_present: ${{ steps.detect.outputs.ios_present }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect apps/web/src-tauri/gen/apple
+        id: detect
+        env:
+          IOS_TREE_HASH: ${{ hashFiles('apps/web/src-tauri/gen/apple/**') }}
+        run: |
+          if [ -n "$IOS_TREE_HASH" ]; then
+            echo "ios_present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios_present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping the iOS jobs: apps/web/src-tauri/gen/apple has not been committed yet."
+          fi
+
+  android:
+    name: Android APK (signed when secrets are present)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install the Android SDK/NDK the project pins
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      # `android-actions/setup-android@v3` only puts cmdline-tools and platform-tools on PATH, so
+      # the signature check below would otherwise fail with `command not found` on ubuntu-latest.
+      - name: Put the Android build-tools on PATH
+        run: echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Install Rust Android targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # `openssl-src` (vendored by SQLCipher) calls `<target>-ar` / `<target>-ranlib`, but the NDK
+      # only ships the `llvm-*` names. Without these prefixed symlinks the Rust step fails with
+      # `aarch64-linux-android-ranlib: not found`.
+      - name: Expose prefixed NDK binutils for openssl-src
+        run: |
+          NDKBIN="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p "$RUNNER_TEMP/ndk-binutils"
+          for p in aarch64-linux-android armv7a-linux-androideabi i686-linux-android x86_64-linux-android; do
+            for t in ar ranlib strip nm objcopy; do
+              ln -sf "$NDKBIN/llvm-$t" "$RUNNER_TEMP/ndk-binutils/$p-$t"
+            done
+          done
+          echo "$RUNNER_TEMP/ndk-binutils" >> "$GITHUB_PATH"
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Provision the upload keystore
+        id: signing
+        working-directory: apps/web
+        run: node src-tauri/scripts/prepare-android-signing.mjs --github-output "$GITHUB_OUTPUT"
+
+      - name: Build the Android APK and AAB
+        run: npm --prefix apps/web run tauri:android -- build --ci
+
+      - name: Stage the Android artifacts
+        run: |
+          mkdir -p dist/mobile/android
+          find apps/web/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -exec cp {} dist/mobile/android/ \;
+          find apps/web/src-tauri/gen/android/app/build/outputs/bundle -name '*.aab' -exec cp {} dist/mobile/android/ \;
+          ls -l dist/mobile/android
+
+      - name: Verify the APK signature
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          for apk in dist/mobile/android/*.apk; do
+            apksigner verify --print-certs "$apk"
+          done
+
+      # Fail closed: if CI claimed to sign, the staged artifact must exist and verify above.
+      - name: Fail if signing was requested but produced no APK
+        if: steps.signing.outputs.signed == 'true'
+        run: test -n "$(find dist/mobile/android -name '*.apk' -print -quit)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-android-apk
+          path: dist/mobile/android
+          if-no-files-found: error
+
+  # Skipped until `gen/apple` is committed from a macOS + Xcode host (see the `preflight` job).
+  ios:
+    name: iOS simulator build
+    needs: preflight
+    if: needs.preflight.outputs.ios_present == 'true'
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install Rust iOS simulator target
+        run: rustup target add aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Show the Xcode version
+        run: xcodebuild -version
+
+      - name: Build the simulator app
+        run: npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --ci
+
+      - name: Stage the simulator app
+        run: |
+          mkdir -p dist/mobile/ios
+          find apps/web/src-tauri/gen/apple/build -maxdepth 3 -name '*.app' -exec cp -R {} dist/mobile/ios/ \;
+          ls -l dist/mobile/ios
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-ios-simulator
+          path: dist/mobile/ios
+          if-no-files-found: error
+
+  # Manual, secret-gated TestFlight upload. No Apple secret is referenced by the PR path above, so
+  # a fork or an unprovisioned repository can still merge. Also skipped until `gen/apple` is
+  # committed from a macOS + Xcode host.
+  ios-testflight:
+    name: iOS TestFlight upload (manual)
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight && needs.preflight.outputs.ios_present == 'true'
+    runs-on: macos-14
+    timeout-minutes: 45
+    env:
+      IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+      APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install Rust device target
+        run: rustup target add aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-testflight
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Import the signing certificate and provisioning profile
+        run: |
+          if [ -z "$IOS_CERTIFICATE" ] || [ -z "$IOS_MOBILE_PROVISION" ]; then
+            echo "IOS_CERTIFICATE and IOS_MOBILE_PROVISION are required for a TestFlight upload." >&2
+            exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/kanegrowth-signing.keychain-db"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$IOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/ios.p12"
+          security import "$RUNNER_TEMP/ios.p12" -k "$KEYCHAIN" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "" "$KEYCHAIN"
+          # Make the imported identity visible to codesign/altool as well as the login keychain.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$IOS_MOBILE_PROVISION" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/kanegrowth.mobileprovision"
+          echo "APPLE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      # `altool` discovers the App Store Connect API key at
+      # `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8`; a secret only in the environment is
+      # never read by `xcrun altool`, so the upload fails even when every secret is present.
+      - name: Install the App Store Connect API key
+        run: |
+          if [ -z "$APPLE_API_KEY_ID" ] || [ -z "$APPLE_API_ISSUER_ID" ] || [ -z "$APPLE_API_PRIVATE_KEY" ]; then
+            echo "APPLE_API_KEY_ID, APPLE_API_ISSUER_ID and APPLE_API_PRIVATE_KEY are required for a TestFlight upload." >&2
+            exit 1
+          fi
+          API_KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$API_KEY_DIR"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$API_KEY_DIR/AuthKey_${APPLE_API_KEY_ID}.p8"
+          chmod 0600 "$API_KEY_DIR/AuthKey_${APPLE_API_KEY_ID}.p8"
+          ls -l "$API_KEY_DIR"
+
+      - name: Build the App Store IPA
+        run: |
+          # The pinned tauri-cli only accepts aarch64 | aarch64-sim | x86_64 for `--target`;
+          # `aarch64` is the device triple (Rust's aarch64-apple-ios).
+          npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+
+      - name: Upload to TestFlight
+        run: |
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$(find apps/web/src-tauri/gen/apple/build -name '*.ipa' -print -quit)" \
+            --apiKey "$APPLE_API_KEY_ID" \
+            --apiIssuer "$APPLE_API_ISSUER_ID"

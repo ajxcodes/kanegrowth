@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { isNativeShellMode, isStandaloneMode } from './src/lib/buildMode'
 
 // RF1: single source for the path aliases (was duplicated in the now-deleted vitest.config.ts).
 // Ordered specific-first so `@shared/x` / `@ui/x` never fall through to the bare `@` → src rule.
@@ -31,7 +32,7 @@ const ALIASES = [
  * connect-src, frame-src) at once, not substitute a single value.
  */
 /**
- * The Tauri desktop shell (`--mode desktop`) enforces BOTH the CSP Tauri injects from
+ * The Tauri desktop and mobile native shells (`--mode desktop` / `mobile` / `mobile-demo`) enforce BOTH the CSP Tauri injects from
  * `src-tauri/tauri.conf.json` AND the `<meta>` CSP in index.html - a page under two policies gets
  * the intersection of the two. The `<meta>` policy is written for the web build, so it omits the
  * two things the desktop runtime needs:
@@ -96,8 +97,8 @@ export const standaloneCspPlugin = (): Plugin => ({
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '')
     const captchaEnabled = env.VITE_CAPTCHA_ENABLED === 'true'
-    const isDesktop = mode === 'desktop'
-    const isStandalone = mode === 'standalone'
+    const nativeShell = isNativeShellMode(mode)
+    const standalone = isStandaloneMode(mode)
 
     return {
   // Tauri-recommended dev-server settings (https://v2.tauri.app/start/frontend/vite/):
@@ -120,8 +121,8 @@ export default defineConfig(({ mode }) => {
   plugins: [
     react(),
     tailwindcss(),
-    ...(isDesktop ? [desktopCspPlugin()] : []),
-    ...(isStandalone ? [standaloneCspPlugin()] : []),
+    ...(nativeShell ? [desktopCspPlugin()] : []),
+    ...(standalone ? [standaloneCspPlugin()] : []),
     ...(captchaEnabled ? [captchaCspPlugin()] : []),
     VitePWA({
       // Custom sw.ts (src/sw.ts) instead of generateSW: needed for our own `sync` event

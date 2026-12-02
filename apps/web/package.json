@@ -10,6 +10,8 @@
     "dev:desktop": "vite --mode desktop",
     "build": "vite build",
     "build:desktop": "vite build --mode desktop",
+    "build:mobile": "vite build --mode mobile",
+    "build:mobile:demo": "vite build --mode mobile-demo",
     "build:standalone": "vite build --mode standalone",
     "brand:assets": "python3 scripts/generate_brand_assets.py",
     "lint": "eslint .",
@@ -22,6 +24,12 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "tauri:android": "tauri android",
+    "tauri:android:dev": "tauri android dev",
+    "tauri:android:build": "tauri android build",
+    "tauri:ios": "tauri ios",
+    "tauri:ios:dev": "tauri ios dev",
+    "tauri:ios:build": "tauri ios build",
     "tauri:icon": "tauri icon public/icons/kanegrowth_logo_gold_green_transparent.png"
   },
   "dependencies": {
@@ -47,7 +55,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
-    "@tauri-apps/cli": "^2.9.0",
+    "@tauri-apps/cli": "2.11.4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.5",

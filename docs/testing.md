@@ -9,6 +9,8 @@
 | `Playwright E2E (Desktop & Mobile)` | compose stack + `apps/web/e2e/auth-sync.spec.ts` against the real API |
 | `Playwright E2E Standalone Suites (Desktop & Mobile)` | every `e2e/*.spec.ts` against the standalone bundle |
 | `Container Build (Single Image)` | `docker build` |
+| `Android APK` (mobile) | `.github/workflows/mobile.yml` builds a signed APK/AAB on `ubuntu-latest`; **not a required check yet** |
+| `iOS simulator build` (mobile) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-14`; **not a required check yet** |
 
 ## Real feature E2E suites
 
