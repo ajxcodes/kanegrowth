@@ -13,7 +13,7 @@ CI does this in `.github/workflows/mobile.yml`:
 |---|---|---|
 | `android` | `ubuntu-latest` | `kanegrowth-android-apk` (`*.apk` + `*.aab`) |
 | `ios` | `macos-15` | `kanegrowth-ios-simulator` (`kanegrowth-ios-simulator.zip`) and `kanegrowth-ios-launch-screenshot` |
-| `ios-testflight` | `macos-15`, manual `workflow_dispatch` | TestFlight upload (project generated on the runner) |
+| `ios-testflight` | `xcode-27`, manual `workflow_dispatch` | TestFlight upload (project generated on the runner) |
 
 The mobile jobs are **not a required status check yet** (see [../testing.md](../testing.md)).
 A fork PR without the signing secrets still builds, but the APK is unsigned.
@@ -22,12 +22,16 @@ The workflow triggers on `apps/web/**`, `crates/**`, `shared/**`, the Cargo mani
 workflow itself. `shared/**` is a deliberate superset of the plan's path list: the web bundle
 imports it, so a change there must rebuild the mobile artifacts.
 
-Both iOS jobs run on `macos-15`. GitHub retired its macOS 14 runner labels on 2026-11-02, and
-`macos-latest` floats forward (currently `macos-26`/Xcode 26.6, then silently further), so the
-label is pinned. `macos-15` still defaults to an older Xcode, so each job selects
-`/Applications/Xcode_26.3.app` explicitly with `sudo xcode-select -s`; only the machine is chosen
-by the label, the toolchain stays deterministic. There is no committed-tree gate: the project is
-generated on the runner because the tree is absent, not skipped when it is.
+The two iOS jobs deliberately use different runners. The simulator `ios` job stays on `macos-15`
+with `/Applications/Xcode_26.3.app` selected, because that pair is proven by the #46 CI runs. The
+manual `ios-testflight` upload runs on GitHub's arm64 `xcode-27` image with `Xcode_27.2.app`
+selected explicitly, because App Store Connect rejects builds older than its current SDK minimum
+and **from April 2027 iOS and iPadOS apps must be built with the iOS 27 SDK or later**; Xcode 26.3
+cannot satisfy that. Both labels are pinned (`macos-latest` floats forward and is not used) and both
+jobs select their Xcode with `sudo xcode-select -s`, so the toolchain never floats with the image
+default: only the machine is chosen by the label, the toolchain stays deterministic. There is no
+committed-tree gate: the project is generated on the runner because the tree is absent, not skipped
+when it is.
 
 ## Prerequisites
 
@@ -50,7 +54,8 @@ binutils directory and adds `~/.cargo/bin`.
 
 ### iOS (macOS only)
 
-- macOS with Xcode (including the command-line tools) and CocoaPods.
+- macOS with Xcode (including the command-line tools) and CocoaPods. TestFlight uses Xcode 27.2 on
+  the `xcode-27` runner while the simulator build uses Xcode 26.3 on `macos-15`.
 - Rust targets `aarch64-apple-ios-sim` (simulator) and `aarch64-apple-ios` (device). Install both
   before `init`; it resolves them via `cargo metadata`.
 - Node 22+ and `npm --prefix apps/web ci`.
@@ -63,8 +68,9 @@ npm --prefix apps/web run tauri:ios -- init --ci
 npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign
 ```
 
-CI runs exactly the same `init --ci` and build steps on `macos-15`, then selects Xcode 26.3 and
-installs both iOS Rust targets before `init`. It also asserts that the `identifier` in
+CI runs exactly the same `init --ci` and build steps for the simulator on `macos-15`, with Xcode
+26.3 selected and both iOS Rust targets installed before `init`; the TestFlight job runs them on
+`xcode-27` with Xcode 27.2. CI also asserts that the `identifier` in
 `apps/web/src-tauri/tauri.conf.json` is a valid Xcode bundle identifier (no `_`, at least two
 dot-separated parts) before generating anything.
 
@@ -177,7 +183,10 @@ team under *Signing & Capabilities*, pick the connected device and Run.
 ## TestFlight (manual)
 
 Automatic upload is the `ios-testflight` job: run the **Mobile Builds** workflow manually with
-`upload_testflight: true`. It runs on `macos-15`, generates `gen/apple` on the runner with
+`upload_testflight: true`. It runs on the arm64 `xcode-27` image and selects
+`/Applications/Xcode_27.2.app` explicitly, because App Store Connect requires the current SDK and
+**from April 2027 iOS and iPadOS apps must be built with the iOS 27 SDK or later**; the simulator
+`ios` job stays on `macos-15` with Xcode 26.3. The job generates `gen/apple` on the runner with
 `init --ci` before signing and building, and requires the `IOS_CERTIFICATE`,
 `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` and
 `APPLE_API_PRIVATE_KEY` secrets; missing secrets fail with an explicit message naming them. No Apple

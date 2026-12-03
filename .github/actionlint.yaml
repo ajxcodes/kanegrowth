@@ -1,0 +1,5 @@
+# GitHub's arm64 Xcode 27 runner image (GA 2026-10-15). actionlint 1.7.12's built-in label
+# list predates the label, so declare it as a recognised runner label.
+self-hosted-runner:
+  labels:
+    - xcode-27
