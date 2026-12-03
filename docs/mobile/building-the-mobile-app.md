@@ -12,8 +12,8 @@ CI does this in `.github/workflows/mobile.yml`:
 | Job | Runner | Artifact |
 |---|---|---|
 | `android` | `ubuntu-latest` | `kanegrowth-android-apk` (`*.apk` + `*.aab`) |
-| `ios` | `macos-14` | `kanegrowth-ios-simulator` (`KaneGrowth.app`) |
-| `ios-testflight` | `macos-14`, manual `workflow_dispatch` | TestFlight upload |
+| `ios` | `macos-15` | `kanegrowth-ios-simulator` (`KaneGrowth.app`) |
+| `ios-testflight` | `macos-15`, manual `workflow_dispatch` | TestFlight upload |
 
 The mobile jobs are **not a required status check yet** (see [../testing.md](../testing.md)).
 A fork PR without the signing secrets still builds, but the APK is unsigned.

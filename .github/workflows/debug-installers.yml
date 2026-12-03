@@ -108,7 +108,7 @@ jobs:
               dpkg-deb -f "$deb" Package Version
               rpm -qpi "$rpm_file" | grep -E '^(Name|Version|Release)[[:space:]]*:'
           - name: macOS dmg
-            os: macos-14
+            os: macos-15
             build: node apps/web/scripts/build-desktop-debug.mjs -- --bundles dmg
             inspection: |
               app="target/debug/bundle/macos/KaneGrowth.app"
@@ -148,6 +148,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: debug-installers-${{ matrix.os }}
+
+      # The build step uses `shell: bash`, so `perl` resolves to Git for Windows' minimal MSYS
+      # Perl, which lacks `Locale::Maketext::Simple` and cannot run OpenSSL's `Configure`.
+      # Point `openssl-src` at a complete Perl instead (see issue #50). `OPENSSL_SRC_PERL` must
+      # be a Windows path: it is passed straight to `Command::new`.
+      - name: Provision Strawberry Perl for vendored OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $perl = 'C:\Strawberry\perl\bin\perl.exe'
+          if (-not (Test-Path $perl)) {
+            choco install strawberryperl -y --no-progress
+          }
+          if (-not (Test-Path $perl)) { throw "Strawberry Perl missing at $perl" }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Strawberry\perl\bin'
+          Add-Content -Path $env:GITHUB_ENV -Value 'OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe'
 
       - name: Build the debug bundle with the stamped config
         shell: bash

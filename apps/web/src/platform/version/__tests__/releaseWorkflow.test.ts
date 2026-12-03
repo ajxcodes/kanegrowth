@@ -60,6 +60,22 @@ describe('debug installer CI builds and inspects MSI deb rpm and dmg (TR-8)', ()
     })
 })
 
+describe('debug installer runners stay buildable (issue #50 retro)', () => {
+    it('provisions a complete Perl for the Windows vendored OpenSSL build', () => {
+        const provision = debugWorkflow.indexOf('strawberryperl')
+        const build = debugWorkflow.indexOf('Build the debug bundle with the stamped config')
+        expect(provision).toBeGreaterThan(-1)
+        expect(debugWorkflow).toContain('OPENSSL_SRC_PERL')
+        expect(provision).toBeLessThan(build)
+    })
+
+    it('does not pin a retired macOS runner image', () => {
+        expect(debugWorkflow).not.toMatch(/macos-14/)
+        expect(releaseWorkflow).not.toMatch(/macos-14/)
+        expect(mobileWorkflow).not.toMatch(/macos-14/)
+    })
+})
+
 describe('client and server version diffs select independent publication tags (TR-10)', () => {
     it('a client-only diff returns the client tag with no server tag', () => {
         const previous = { client: '0.1.0', server: '0.1.0' }

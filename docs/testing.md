@@ -10,7 +10,7 @@
 | `Playwright E2E Standalone Suites (Desktop & Mobile)` | every `e2e/*.spec.ts` against the standalone bundle |
 | `Container Build (Single Image)` | `docker build` (single image + `api-runtime` server target) |
 | `Android APK` (mobile) | `.github/workflows/mobile.yml` builds a signed APK/AAB on `ubuntu-latest`; **not a required check yet** |
-| `iOS simulator build` (mobile) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-14`; **not a required check yet** |
+| `iOS simulator build` (mobile) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-15`; **not a required check yet** |
 
 The frontend job starts with `npm run version:check`: every derived manifest must agree with the
 root `VERSION` record (see [docs/versioning.md](versioning.md)) before anything is built.

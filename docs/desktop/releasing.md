@@ -45,8 +45,10 @@ and image.
    reuses an existing draft), and detects whether the macOS, Windows and updater secrets are set.
 2. **build** runs a matrix:
    - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`
-   - `macos-14` → `aarch64` `.dmg`
-   - `macos-14` → `x86_64` `.dmg`
+   - `macos-15` → `aarch64` `.dmg`
+   - `macos-15` → `x86_64` `.dmg` (cross-built on the arm64 `macos-15` host; the Rust matrix
+     installs the `x86_64-apple-darwin` target. Use `macos-15-intel` if a native Intel host is
+     required.)
    - `windows-latest` → `.msi`, NSIS `-setup.exe`
    Each leg uploads its installers and updater `.sig` files to the draft. The draft stays hidden
    if any leg fails.

@@ -59,7 +59,7 @@ describe('release pipeline', () => {
         expect(releaseWorkflow).toMatch(/workflow_dispatch:/)
         expect(releaseWorkflow).toMatch(/push:\s*\n\s*tags:/)
         expect(releaseWorkflow).toContain('ubuntu-22.04')
-        expect(releaseWorkflow).toContain('macos-14')
+        expect(releaseWorkflow).toContain('macos-15')
         expect(releaseWorkflow).toContain('windows-latest')
     })
 
