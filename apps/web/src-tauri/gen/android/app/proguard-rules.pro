@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Issue #42: the Keystore bridge is only reachable from JNI, so R8 cannot see the reference and
+# would strip the class from a release build while debug keeps working. Keep the object intact.
+-keep class com.kanegrowth.app.KeystoreSecretStore { *; }

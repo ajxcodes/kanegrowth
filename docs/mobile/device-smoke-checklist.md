@@ -47,6 +47,56 @@ artefact.
 7. **Reset restores exactly once.** Settings → Reset demo data: the canonical household returns
    once, and a further restart still shows one copy.
 
+## Shipping flavour and security (issue #42)
+
+The demo checks above prove the seed and the encrypted store. The security slice needs the
+**shipping** `mobile` flavour (not the demo), because only that flavour enables the app lock and
+starts empty. Build and install it, then run these checks in order.
+
+```bash
+./apps/web/scripts/build-android-debug.sh
+adb install -r "$(find apps/web/src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*' -name '*.apk' -print -quit)"
+adb shell am start -n com.kanegrowth.app/.MainActivity
+```
+
+1. **Encrypted DB + Keystore envelope.** The first 16 bytes of `kanegrowth-local.sqlite3` must not
+   be the ASCII `SQLite format 3`. The `secure/local-db-key` file must start with `KGSE1`
+   (`4b47 5345 31`) and be longer than 64 bytes; a 64-byte ASCII hex file means the Keystore
+   envelope was bypassed and the check fails.
+   ```bash
+   adb shell run-as com.kanegrowth.app ls -la
+   adb exec-out run-as com.kanegrowth.app cat kanegrowth-local.sqlite3 | head -c 16 | xxd
+   adb exec-out run-as com.kanegrowth.app cat secure/local-db-key | head -c 5 | xxd
+   adb exec-out run-as com.kanegrowth.app cat secure/local-db-key | wc -c
+   ```
+2. **Cold start locks before the dashboard.** Force-stop and relaunch. The lock screen (not the
+   dashboard) appears; unlock with biometrics or the device PIN/pattern. Enter a wrong app PIN five
+   times and confirm the visible countdown.
+3. **Backgrounding locks immediately.** Press Home, wait two seconds, and relaunch. The lock screen
+   reappears before any balance or transaction is rendered.
+4. **Device-credential fallback.** Remove biometric enrolment (or use a device without it) and
+   relaunch. The lock screen must say “Biometrics aren’t available…” and offer “Unlock with device
+   PIN or pattern”; the app PIN remains available as the final fallback.
+5. **First run works offline and sign-in is optional.** Enable airplane mode, force-stop, relaunch,
+   choose “Continue without an account”, complete lock setup (save the recovery code), and confirm
+   the local dashboard renders with no server. Re-enable the network and use “Sign in to sync”; then
+   switch back to local-only and confirm the original local rows are unchanged.
+6. **Missing key fails closed and recovery restores access.** Move `secure/local-db-key` aside,
+   relaunch: the app must show the non-destructive `DB_KEY_MISSING` recovery screen, never a
+   plaintext dashboard and never an automatic rebuild. Enter the saved recovery code, confirm the
+   dashboard returns, then remove the backup file.
+   ```bash
+   adb shell run-as com.kanegrowth.app mv secure/local-db-key secure/local-db-key.bak
+   adb shell am force-stop com.kanegrowth.app
+   adb shell am start -n com.kanegrowth.app/.MainActivity
+   adb shell run-as com.kanegrowth.app rm -f secure/local-db-key.bak
+   ```
+7. **iOS simulator: Keychain, Face ID and background lock.** Enrol Face ID
+   (Features → Face ID → Enrolled), relaunch, and confirm the prompt appears. Background with
+   Cmd+Shift+H and relaunch: the lock reappears. Complete first run with the simulator network
+   offline, restart, and confirm the same local data is listed — this proves the simulator Keychain
+   retained the SQLCipher key. Physical-device/TestFlight remains issue #27.
+
 ## System bars and insets (issue #48)
 
 The Android shell is edge-to-edge, so the app's own header starts at the top of the window. The

@@ -7,6 +7,7 @@ interface LockScreenProps {
   state: LockState
   pinConfigured: boolean
   biometricsAvailable: boolean
+  deviceAuthenticationAvailable: boolean
   now: () => number
   storeErrorMessage?: string
   onUnlockPin: (pin: string) => Promise<void>
@@ -40,6 +41,7 @@ const LockScreen: React.FC<LockScreenProps> = ({
   state,
   pinConfigured,
   biometricsAvailable,
+  deviceAuthenticationAvailable,
   now,
   storeErrorMessage,
   onUnlockPin,
@@ -62,6 +64,8 @@ const LockScreen: React.FC<LockScreenProps> = ({
   const lockedOut = state.status === 'locked-out' && now() < state.lockedUntil
   const remainingSeconds = Math.max(1, Math.ceil((state.lockedUntil - now()) / 1000))
   const storeError = state.status === 'store-error'
+  const deviceCredentialOnly = deviceAuthenticationAvailable && !biometricsAvailable
+  const noDeviceAuthentication = !deviceAuthenticationAvailable
 
   const handlePinSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -91,8 +95,9 @@ const LockScreen: React.FC<LockScreenProps> = ({
       : (reasonHeading[state.reason ?? 'launch'] ?? reasonHeading.launch)
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center px-4">
-      <div className="w-full max-w-md rounded-lg border border-border-subtle bg-elevated p-6 space-y-4">
+    <div className="min-h-screen bg-page flex items-center justify-center kg-safe-pad-x kg-safe-pad-y">
+      <div className="w-full max-w-md px-4">
+        <div className="w-full rounded-lg border border-border-subtle bg-elevated p-6 space-y-4">
         <div>
           <h1 className="font-display text-lg font-semibold text-text-primary">{heading}</h1>
           <p className="text-sm text-text-muted mt-1">
@@ -119,14 +124,33 @@ const LockScreen: React.FC<LockScreenProps> = ({
           </button>
         ) : (
           <>
-            {biometricsAvailable && (
+            {deviceCredentialOnly && (
+              <p className="text-sm text-text-muted">
+                Biometrics aren’t available. Use this device’s screen lock, or your app PIN.
+              </p>
+            )}
+
+            {noDeviceAuthentication && (
+              <p className="text-sm text-text-muted">
+                Device authentication isn’t available on this device.{' '}
+                {pinConfigured
+                  ? 'Enter your app PIN'
+                  : 'Enter your recovery code below.'}
+              </p>
+            )}
+
+            {deviceAuthenticationAvailable && (
               <button
                 type="button"
                 onClick={() => void handleBiometrics()}
                 disabled={biometricBusy || lockedOut}
                 className="w-full rounded-lg bg-accent px-3 py-2.5 text-sm font-medium text-white disabled:opacity-50"
               >
-                {biometricBusy ? 'Waiting for device authentication…' : 'Unlock with device authentication'}
+                {biometricBusy
+                  ? 'Waiting for device authentication…'
+                  : biometricsAvailable
+                    ? 'Unlock with device authentication'
+                    : 'Unlock with device PIN or pattern'}
               </button>
             )}
 
@@ -175,6 +199,7 @@ const LockScreen: React.FC<LockScreenProps> = ({
             Use a recovery code
           </button>
         )}
+        </div>
       </div>
     </div>
   )

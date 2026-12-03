@@ -667,6 +667,41 @@ mod db_open_key_resolution_tests {
         assert!(store.read().unwrap().is_none());
     }
 
+    /// TR-6 / AC1: an unreachable Keystore for an existing encrypted store is
+    /// `KEYCHAIN_UNAVAILABLE`, invents no replacement key, and never writes.
+    #[test]
+    fn keystore_unavailable_fails_closed_for_an_existing_encrypted_store() {
+        use std::cell::Cell;
+
+        struct UnavailableStore {
+            writes: Cell<usize>,
+        }
+
+        impl DbKeyStore for UnavailableStore {
+            fn read(&self) -> Result<Option<String>, String> {
+                Err("KEYCHAIN_UNAVAILABLE: keystore unavailable".to_string())
+            }
+
+            fn write(&self, _key_hex: &str) -> Result<(), String> {
+                self.writes.set(self.writes.get() + 1);
+                Ok(())
+            }
+        }
+
+        let dir = TempDir::new("keystore-unavailable");
+        let path = dir.db();
+        create_encrypted_store(&path);
+
+        let store = UnavailableStore {
+            writes: Cell::new(0),
+        };
+        let error =
+            super::resolve_open_key(super::classify_db_file(&path).unwrap(), &store).unwrap_err();
+
+        assert!(error.contains("KEYCHAIN_UNAVAILABLE"), "{error}");
+        assert_eq!(store.writes.get(), 0, "no replacement key may be generated");
+    }
+
     /// TR-38 / AC7: key application stays inside `db_open`; `db_set_key` (the BUG-31 path that
     /// corrupted an already-populated plaintext file) is never called there.
     #[test]

@@ -84,8 +84,9 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
 
   if (stage === 'recovery' && recoveryCode) {
     return (
-      <div className="min-h-screen bg-page flex items-center justify-center px-4">
-        <div className="w-full max-w-md rounded-lg border border-border-subtle bg-elevated p-6 space-y-4">
+      <div className="min-h-screen bg-page flex items-center justify-center kg-safe-pad-x kg-safe-pad-y">
+        <div className="w-full max-w-md px-4">
+          <div className="w-full rounded-lg border border-border-subtle bg-elevated p-6 space-y-4">
           <h1 className="font-display text-lg font-semibold text-text-primary">
             Save your recovery code
           </h1>
@@ -128,14 +129,16 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
           >
             {busy ? 'Finishing…' : 'Finish setup'}
           </button>
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md space-y-4 rounded-lg border border-border-subtle bg-elevated p-6">
+    <div className="min-h-screen bg-page flex items-center justify-center kg-safe-pad-x kg-safe-pad-y">
+      <div className="w-full max-w-md px-4 py-10">
+        <div className="w-full space-y-4 rounded-lg border border-border-subtle bg-elevated p-6">
         <div>
           <h1 className="font-display text-lg font-semibold text-text-primary">Set up the app lock</h1>
           <p className="text-sm text-text-muted mt-1">
@@ -148,15 +151,20 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
           Biometrics:{' '}
           {controller.biometricsAvailable
             ? 'available on this device'
-            : 'not available — an app PIN is required'}
+            : controller.deviceAuthenticationAvailable
+              ? 'not enrolled — this device’s screen lock can still unlock KaneGrowth'
+              : 'not available — an app PIN is required'}
         </p>
 
         <label className="flex items-center justify-between gap-3 text-sm text-text-secondary">
-          <span>Use an app PIN{controller.biometricsAvailable ? ' as a fallback' : ''}</span>
+          <span>
+            Use an app PIN
+            {controller.deviceAuthenticationAvailable ? ' as a fallback' : ' (required)'}
+          </span>
           <input
             type="checkbox"
             checked={usePin}
-            disabled={!controller.biometricsAvailable}
+            disabled={!controller.deviceAuthenticationAvailable}
             onChange={(event) => setUsePin(event.target.checked)}
             className="h-4 w-4 rounded border-border bg-elevated text-accent"
           />
@@ -204,6 +212,7 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
         <div className="border-t border-border-subtle pt-4">
           <p className="mb-2 text-sm font-medium text-text-primary">Already have a backup?</p>
           {restoreSlot}
+        </div>
         </div>
       </div>
     </div>

@@ -1,4 +1,6 @@
 mod analytics_commands;
+#[cfg(target_os = "android")]
+mod android_keystore;
 mod backup;
 mod db;
 mod db_key;

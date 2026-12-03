@@ -182,6 +182,19 @@ describe('bootstrapLocalDb', () => {
     expect(getLocalDbDamageReason()).toContain('KEYCHAIN_UNAVAILABLE')
   })
 
+  it('native mobile open failure never falls back to an in memory store', async () => {
+    vi.mocked(isLocalFirstEnabled).mockReturnValue(true)
+    vi.mocked(isLocalPinEnabled).mockReturnValue(false)
+    vi.mocked(isTauriRuntime).mockReturnValue(true)
+    tauriCreate.mockRejectedValue('KEYCHAIN_UNAVAILABLE: keystore unavailable')
+
+    await bootstrapLocalDb()
+
+    expect(wasmCreate).not.toHaveBeenCalled()
+    expect(getLocalDbHealth()).toBe('damaged')
+    expect(getLocalDbDamageReason()).toBe('KEYCHAIN_UNAVAILABLE: keystore unavailable')
+  })
+
   it('retryLocalDbOpen re-opens and installs the driver without deleting the store', async () => {
     vi.mocked(isLocalFirstEnabled).mockReturnValue(true)
     vi.mocked(isTauriRuntime).mockReturnValue(true)

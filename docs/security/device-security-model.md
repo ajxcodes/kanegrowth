@@ -1,7 +1,9 @@
 # Device security model (desktop & mobile)
 
 **Issue:** #43 — app lock, secure key storage and encrypted recovery.
-**Status:** implemented for the desktop shell; mobile adapters land with #42.
+**Issue:** #42 — mobile Keychain/Keystore adapters, biometrics and lifecycle parity.
+**Status:** implemented for the desktop shell, Android and iOS. Android uses an app-private
+Keystore-wrapped file; desktop and iOS use the OS credential store (Keychain on Apple platforms).
 
 This document is the threat model the UI is allowed to claim. It deliberately separates what the
 app **does** deliver from what it does **not**.
@@ -11,11 +13,11 @@ app **does** deliver from what it does **not**.
 | Asset | Where it lives | Protection |
 |---|---|---|
 | Local financial data | SQLCipher database in the app-data directory | Whole-file encryption with a random 256-bit key |
-| SQLCipher key | OS credential store — `com.kanegrowth.app / local-db-key` | Windows Credential Manager / macOS Keychain / Linux Secret Service |
-| App-lock PIN verifier | OS credential store — `com.kanegrowth.app / kanegrowth_lock_verifier` | PBKDF2-SHA256 (210k) + AES-GCM verifier; never plaintext |
-| Lock configuration | OS credential store — `com.kanegrowth.app / kanegrowth_lock_config` | Fixed entry; absence means "not configured" |
+| SQLCipher key | Desktop/iOS: OS credential store — `com.kanegrowth.app / local-db-key`. Android: `secure/local-db-key` wrapped by the Android Keystore | Windows Credential Manager / macOS + iOS Keychain / Linux Secret Service; Android AES-256-GCM with a non-exportable Keystore key |
+| App-lock PIN verifier | Platform secret store — `com.kanegrowth.app / kanegrowth_lock_verifier` | PBKDF2-SHA256 (210k) + AES-GCM verifier; never plaintext |
+| Lock configuration | Platform secret store — `com.kanegrowth.app / kanegrowth_lock_config` | Fixed entry; absence means "not configured" |
 | Recovery envelope | `recovery.json` in the app-data directory (mode `0600` on Unix) | Code-derived PBKDF2 (600k) + AES-256-GCM, HMAC verifier |
-| Refresh token / offline grant | OS credential store | Fixed-entry keychain commands (SEC-42) |
+| Refresh token / offline grant | Platform secret store | Fixed-entry keychain/file commands (SEC-42) |
 
 The app PIN is **not** the database key. The database key is independent of the PIN and is applied
 only at `db_open`. `db_set_key` (the BUG-31 path that applied a bare `PRAGMA key` to a populated
@@ -52,6 +54,34 @@ plaintext database) remains disabled and is never called by the lock or recovery
   still closes the database and auto-locks.
 - **Desktop OS suspend** is covered by a wall-clock inactivity check on wake plus the window
   visibility handler. Mobile builds receive an explicit suspend event from the Tauri run loop.
+
+## Mobile adapters (issue #42)
+
+- **Android — Keystore-wrapped file.** `keyring` 3.x has no Android backend, so secrets live in an
+  app-private `secure/` directory. Every file is `KGSE1` + `0x01 || 12-byte IV || AES-256-GCM
+  ciphertext+tag`, encrypted with alias `kanegrowth.secret-store.v1` in the Android Keystore. The
+  key is generated inside the Keystore and has **no export API**: Rust only sees ciphertext. It is
+  deliberately **not** user-authentication-bound (`setUserAuthenticationRequired(false)`) because
+  the SQLCipher key must be readable at cold start to open the database; biometrics remain a UI
+  gate, exactly as on desktop.
+- **Android — legacy migration.** A pre-#42 QA install with plaintext `secure/*` files is wrapped
+  once on first use. A malformed or empty legacy file fails closed rather than being read as a
+  secret, and a migration failure is cached for the process so later reads cannot bypass it.
+- **iOS — Keychain.** `keyring`'s `apple-native` backend targets the iOS Keychain, the same fixed
+  service/account entries as macOS. `NSFaceIDUsageDescription` is declared so the biometry plugin
+  can report Face ID availability and prompt.
+- **Backups disabled.** The Android manifest sets `android:allowBackup="false"`; the encrypted
+  database and the Keystore-wrapped secret files must not be restored onto a different device whose
+  Keystore cannot decrypt them.
+- **Fail-closed recovery.** A missing key file for an existing encrypted database surfaces
+  `DB_KEY_MISSING` and offers the recovery code. An unreachable Keystore surfaces
+  `KEYCHAIN_UNAVAILABLE` and offers a non-destructive retry. Neither path generates a replacement
+  key or opens a plaintext database.
+- **Biometric / credential fallback.** With biometrics available the prompt is Face ID / Touch ID /
+  Android BiometricPrompt. Without enrolment, the prompt falls back to the device screen lock
+  (Android PIN/pattern, iOS passcode) and the UI states that explicitly; an app PIN remains the
+  final fallback. A device with no device authentication at all requires the app PIN or recovery
+  code.
 
 ## Recovery semantics (state this at setup)
 

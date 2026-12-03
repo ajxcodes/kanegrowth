@@ -42,4 +42,17 @@ describe('DesktopWelcomePage', () => {
         expect(sessionStorage.getItem('kanegrowth_post_mode_path')).toBe('/login')
         expect(reloadApp).toHaveBeenCalledTimes(1)
     })
+
+    it('switching to sign in does not clear local data or profile', async () => {
+        const profile = JSON.stringify({ userId: 'user_kanegrowth_local', displayName: 'Local' })
+        localStorage.setItem('kanegrowth_local_profile', profile)
+        const user = userEvent.setup()
+        render(<DesktopWelcomePage />, { withUser: false, withWorkspace: false })
+
+        await user.click(screen.getByRole('button', { name: 'Sign in' }))
+
+        expect(localStorage.getItem(APP_MODE_STORAGE_KEY)).toBe('cloud')
+        expect(localStorage.getItem('kanegrowth_local_profile')).toBe(profile)
+        expect(reloadApp).toHaveBeenCalledTimes(1)
+    })
 })

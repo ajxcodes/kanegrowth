@@ -32,6 +32,8 @@ export interface AppLockController {
   inactivityMs: number
   pinConfigured: boolean
   biometricsAvailable: boolean
+  /** True when biometrics or a device screen lock/passcode can satisfy the prompt. */
+  deviceAuthenticationAvailable: boolean
   now(): number
   unlockWithPin(pin: string): Promise<void>
   unlockWithBiometrics(): Promise<void>
@@ -60,6 +62,7 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
   )
   const [config, setConfig] = useState<LockConfig>(() => ({ ...DEFAULT_LOCK_CONFIG }))
   const [biometricsAvailable, setBiometricsAvailable] = useState(false)
+  const [deviceAuthenticationAvailable, setDeviceAuthenticationAvailable] = useState(false)
 
   const loadedRef = useRef(false)
   const dbClosedRef = useRef(false)
@@ -100,10 +103,15 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
       .getBiometricVerifier()
       .availability()
       .then((availability) => {
-        if (!cancelled) setBiometricsAvailable(availability === 'available')
+        if (cancelled) return
+        setBiometricsAvailable(availability === 'biometric')
+        setDeviceAuthenticationAvailable(availability !== 'unavailable')
       })
       .catch(() => {
-        if (!cancelled) setBiometricsAvailable(false)
+        if (!cancelled) {
+          setBiometricsAvailable(false)
+          setDeviceAuthenticationAvailable(false)
+        }
       })
     return () => {
       cancelled = true
@@ -381,6 +389,7 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
     inactivityMs: config.inactivityMs,
     pinConfigured: config.pinConfigured,
     biometricsAvailable,
+    deviceAuthenticationAvailable,
     now: () => runtime.now(),
     unlockWithPin,
     unlockWithBiometrics,

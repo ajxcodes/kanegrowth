@@ -19,6 +19,7 @@ import Landing from '@features/landing/LandingPage'
 import DesktopWelcomePage from '@features/app-mode/DesktopWelcomePage'
 import { POST_MODE_PATH_KEY } from '@features/app-mode/appModeActions'
 import AppLockGate from '@platform/security/AppLockGate'
+import MobileBackButtonMount from './MobileBackButtonMount'
 import EncryptedBackupSettings from '@features/settings/components/EncryptedBackupSettings'
 import { LOCAL_WORKSPACE_ID } from '@lib/localProfile'
 import LocalDbRecoveryGate from './LocalDbRecoveryGate'
@@ -190,6 +191,7 @@ const App = () => {
             <Router>
                 <OfflineBanner />
                 <PostModeRedirect />
+                <MobileBackButtonMount />
                 <AppRoutes />
                 {/* Issue #50: a mobile Tauri shell renders neither updater - the PWA prompt is a
                     browser concern and the desktop updater plugin cannot run on Android/iOS. */}

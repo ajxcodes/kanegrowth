@@ -3,21 +3,25 @@ import type {
   BiometricAvailability,
   BiometricVerifier,
 } from '@ports/security/BiometricVerifier'
+import { isMobilePlatform } from './platform'
 
 /**
  * Issue #43: Tauri implementation of the biometric / device-credential port.
  *
- * Every failure — including `biometryLockout`, a user cancel, or a plugin error — maps to `false`
- * or `unavailable`. The caller falls back to the app PIN; there is no "biometrics failed, let them
- * through" path.
+ * Issue #42: availability distinguishes enrolled biometrics from a mobile device that can still
+ * fall back to its screen lock. The plugin's `authenticate(..., { allowDeviceCredential: true })`
+ * already prompts for the Android device PIN/pattern or the iOS passcode, so a mobile platform
+ * without enrolled biometrics reports `device-credential`. Desktop keeps `unavailable` (no
+ * credential fallback exists there), and every failure still maps to `false`.
  */
 export class TauriBiometricVerifier implements BiometricVerifier {
   async availability(): Promise<BiometricAvailability> {
     try {
       const status = await checkStatus()
-      return status.isAvailable ? 'available' : 'unavailable'
+      if (status.isAvailable) return 'biometric'
+      return isMobilePlatform() ? 'device-credential' : 'unavailable'
     } catch {
-      return 'unavailable'
+      return isMobilePlatform() ? 'device-credential' : 'unavailable'
     }
   }
 
