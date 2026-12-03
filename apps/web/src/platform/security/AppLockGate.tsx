@@ -46,6 +46,7 @@ const ActiveAppLockGate: React.FC<Omit<AppLockGateProps, 'runtime'> & { runtime:
       state={state}
       pinConfigured={controller.pinConfigured}
       biometricsAvailable={controller.biometricsAvailable}
+      deviceAuthenticationAvailable={controller.deviceAuthenticationAvailable}
       now={controller.now}
       storeErrorMessage={state.message}
       onUnlockPin={controller.unlockWithPin}

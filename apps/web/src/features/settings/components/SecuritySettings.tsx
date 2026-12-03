@@ -27,6 +27,7 @@ const SecuritySettings: React.FC = () => {
 
   const [config, setConfig] = useState<LockConfig | null>(null)
   const [biometricsAvailable, setBiometricsAvailable] = useState(false)
+  const [deviceAuthenticationAvailable, setDeviceAuthenticationAvailable] = useState(false)
   const [pin, setPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [savingPin, setSavingPin] = useState(false)
@@ -47,8 +48,14 @@ const SecuritySettings: React.FC = () => {
     void runtime
       .getBiometricVerifier()
       .availability()
-      .then((availability) => setBiometricsAvailable(availability === 'available'))
-      .catch(() => setBiometricsAvailable(false))
+      .then((availability) => {
+        setBiometricsAvailable(availability === 'biometric')
+        setDeviceAuthenticationAvailable(availability !== 'unavailable')
+      })
+      .catch(() => {
+        setBiometricsAvailable(false)
+        setDeviceAuthenticationAvailable(false)
+      })
   }, [reload, runtime])
 
   const handleChangePin = async (event: React.FormEvent) => {
@@ -125,11 +132,13 @@ const SecuritySettings: React.FC = () => {
   }
 
   const factor =
-    biometricsAvailable && !config?.pinConfigured
-      ? 'device authentication'
-      : config?.pinConfigured
-        ? 'app PIN'
-        : 'device authentication'
+    config?.pinConfigured
+      ? 'app PIN'
+      : biometricsAvailable
+        ? 'device authentication'
+        : deviceAuthenticationAvailable
+          ? 'device screen lock'
+          : 'app PIN (device authentication unavailable)'
 
   return (
     <div>

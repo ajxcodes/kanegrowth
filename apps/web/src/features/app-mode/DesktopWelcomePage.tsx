@@ -15,10 +15,10 @@ const DesktopWelcomePage: React.FC = () => {
     return (
         <div
             data-testid="desktop-welcome"
-            className="relative min-h-screen bg-page text-text-primary flex items-center justify-center px-4 py-8 overflow-hidden"
+            className="relative min-h-screen bg-page text-text-primary flex items-center justify-center overflow-hidden kg-safe-pad-x kg-safe-pad-y"
         >
             <div className="landing-glow pointer-events-none absolute inset-0" aria-hidden="true" />
-            <div className="relative w-full max-w-lg text-center">
+            <div className="relative w-full max-w-lg text-center px-4 py-8">
                 <div className="mb-8 flex justify-center">
                     <BrandLogo size="md" showTagline linkTo="/" />
                 </div>

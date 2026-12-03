@@ -52,4 +52,19 @@ describe('UserProvider local-mode hydration', () => {
         await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('guest'))
         expect(axiosInstance.post).toHaveBeenCalledTimes(0)
     })
+
+    it('hydrates the local profile when the api is unreachable', async () => {
+        localStorage.setItem(APP_MODE_STORAGE_KEY, 'local')
+        vi.mocked(axiosInstance.post).mockRejectedValue(new Error('network unreachable'))
+
+        renderWithProviders(<UserProbe />, { withWorkspace: false })
+
+        await waitFor(() =>
+            expect(screen.getByTestId('probe')).toHaveTextContent('authed:user_kanegrowth_local')
+        )
+        expect(axiosInstance.post).not.toHaveBeenCalledWith(
+            API_PATHS.AUTH.REFRESH,
+            expect.anything()
+        )
+    })
 })

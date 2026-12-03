@@ -4,5 +4,7 @@
 <dict>
   <key>CFBundleDisplayName</key>
   <string>KaneGrowth</string>
+  <key>NSFaceIDUsageDescription</key>
+  <string>KaneGrowth uses Face ID to unlock your local household data.</string>
 </dict>
 </plist>

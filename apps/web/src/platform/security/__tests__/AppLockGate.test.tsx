@@ -55,7 +55,10 @@ interface Mocks {
   closeDb: ReturnType<typeof vi.fn>
 }
 
-const buildRuntime = (store: MemoryStore = new MemoryStore()): Mocks => {
+const buildRuntime = (
+  store: MemoryStore = new MemoryStore(),
+  availability: 'biometric' | 'device-credential' | 'unavailable' = 'biometric'
+): Mocks => {
   const authenticate = vi.fn().mockResolvedValue(false)
   const restoreWithRecoveryCode = vi.fn().mockResolvedValue({ status: 'restored' })
   const reopenDb = vi.fn().mockResolvedValue(undefined)
@@ -71,7 +74,7 @@ const buildRuntime = (store: MemoryStore = new MemoryStore()): Mocks => {
       clearRecovery: vi.fn(),
     }),
     getBiometricVerifier: () => ({
-      availability: vi.fn().mockResolvedValue('available'),
+      availability: vi.fn().mockResolvedValue(availability),
       authenticate,
     }),
     closeDb,
@@ -205,5 +208,57 @@ describe('AppLockGate', () => {
     expect(await screen.findByRole('heading', { name: /set up the app lock/i })).toBeInTheDocument()
     expect(mocks.restoreWithRecoveryCode).toHaveBeenCalledWith('ABCDE-ABCDE-ABCDE-ABCDE')
     expect(clearVerifier).toHaveBeenCalled()
+  })
+
+  it('shows device credential fallback copy when biometrics are unavailable', async () => {
+    const mocks = buildRuntime(new MemoryStore(), 'device-credential')
+    await seedConfigured(mocks.store)
+    mocks.authenticate.mockResolvedValue(true)
+    const user = userEvent.setup()
+
+    renderGate(mocks.runtime)
+
+    expect(await screen.findByText(/biometrics aren’t available/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unlock with device PIN or pattern' })).toBeInTheDocument()
+    expect(screen.queryByTestId('secret')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Unlock with device PIN or pattern' }))
+
+    await waitFor(() => expect(screen.getByTestId('secret')).toBeInTheDocument())
+    expect(mocks.authenticate).toHaveBeenCalled()
+  })
+
+  it('locks on a mobile background event before rendering data', async () => {
+    const mocks = buildRuntime()
+    await seedConfigured(mocks.store)
+    const user = userEvent.setup()
+    const originalUserAgent = Object.getOwnPropertyDescriptor(window.navigator, 'userAgent')
+
+    Object.defineProperty(window.navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile Safari/537.36',
+    })
+
+    try {
+      renderGate(mocks.runtime)
+
+      const input = await screen.findByLabelText('App PIN')
+      await user.type(input, PIN)
+      await user.click(screen.getByRole('button', { name: 'Unlock' }))
+      await waitFor(() => expect(screen.getByTestId('secret')).toBeInTheDocument())
+
+      const closesBeforeBackground = mocks.closeDb.mock.calls.length
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+
+      await waitFor(() => expect(screen.queryByTestId('secret')).not.toBeInTheDocument())
+      expect(mocks.closeDb.mock.calls.length).toBeGreaterThan(closesBeforeBackground)
+      expect(await screen.findByRole('heading', { name: /locked in the background/i })).toBeInTheDocument()
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+      if (originalUserAgent) {
+        Object.defineProperty(window.navigator, 'userAgent', originalUserAgent)
+      }
+    }
   })
 })

@@ -180,6 +180,27 @@ launches it, uploading the result as `kanegrowth-ios-launch-screenshot`.
 iOS device sideload: open `apps/web/src-tauri/gen/apple/KaneGrowth.xcodeproj` in Xcode, select your
 team under *Signing & Capabilities*, pick the connected device and Run.
 
+## Distribution, keys and data lifetime (issue #42)
+
+- **APK sideload.** A sideloaded APK keeps its own Android Keystore entry for the device secret
+  store. The signing key is only used to authenticate the package; it never enters the app bundle
+  or the runtime.
+- **Reinstall over the same package.** `adb install -r` (same `applicationId` and compatible
+  signing identity) preserves the app-private data directory and the Keystore entry, so the same
+  SQLCipher key keeps opening the same database.
+- **Uninstall.** Uninstalling destroys the Keystore entry and the app-private files. If a recovery
+  file was not exported, the local data is unrecoverable by design; the recovery code only survives
+  while the Keystore entry exists.
+- **Backups disabled.** The Android manifest sets `android:allowBackup="false"`, so the encrypted
+  database and wrapped secrets are not restored onto a device whose Keystore key is different.
+- **TestFlight / simulator.** Both use the device or simulator Keychain (through `keyring`'s
+  `apple-native` backend). A simulator “Erase All Content and Settings” destroys the key just like
+  an uninstall; reinstalling over the existing simulator app preserves it.
+- **No secrets in the bundle.** `.env.mobile`/`.env.mobile-demo` carry only public halves (captcha
+  site key, offline-grant public key). No Android keystore password, Apple private key or
+  `keystore.properties` is read at bundle time; those remain CI secrets written to the runner's
+  temporary signing material.
+
 ## TestFlight (manual)
 
 Automatic upload is the `ios-testflight` job: run the **Mobile Builds** workflow manually with
