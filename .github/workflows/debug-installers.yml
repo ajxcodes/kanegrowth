@@ -111,10 +111,18 @@ jobs:
             os: macos-15
             build: node apps/web/scripts/build-desktop-debug.mjs -- --bundles dmg
             inspection: |
-              app="target/debug/bundle/macos/KaneGrowth.app"
+              set -euo pipefail
+              # Tauri's dmg bundler deletes the bundle's .app directory once the dmg is written,
+              # so the only inspectable app is the one inside the dmg. Mounting the artifact is
+              # also the stronger evidence: the plist read below belongs to the installable dmg.
               dmg="$(find target/debug/bundle/dmg -name '*.dmg' -type f -print -quit)"
-              test -d "$app"
               test -n "$dmg"
+              mount="$(mktemp -d)"
+              hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" >/dev/null
+              trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
+              echo "macOS dmg evidence: $dmg mounted at $mount"
+              app="$mount/KaneGrowth.app"
+              test -d "$app"
               /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
               /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist"
               hdiutil imageinfo "$dmg" >/dev/null
