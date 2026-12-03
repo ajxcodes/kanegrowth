@@ -7,10 +7,11 @@ name: Mobile Builds
 # `paths:` is a deliberate superset of the plan's `apps/web/**` + `crates/**` list: `shared/**` is
 # imported by the web bundle, so a change there must rebuild the mobile artifacts too.
 #
-# Both iOS jobs generate `apps/web/src-tauri/gen/apple` on the macOS runner with
-# `tauri ios init --ci`, so no native iOS tree is committed and nothing gates the jobs on one.
-# `macos-15` is pinned (macOS 14 is retired) with Xcode 26.3 selected explicitly, so the machine is
-# stable and the toolchain does not float with the image default (see
+# Both iOS jobs generate `apps/web/src-tauri/gen/apple` on the runner with `tauri ios init --ci`,
+# so no native iOS tree is committed and nothing gates the jobs on one. The simulator `ios` job
+# keeps the proven `macos-15` + Xcode 26.3 pair, while the manual `ios-testflight` upload runs on
+# GitHub's arm64 `xcode-27` image with Xcode 27.2 selected explicitly: from April 2027 iOS and
+# iPadOS apps must be built with the iOS 27 SDK or later (see
 # docs/mobile/building-the-mobile-app.md).
 
 on:
@@ -333,7 +334,7 @@ jobs:
   ios-testflight:
     name: iOS TestFlight upload (manual)
     if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       COCOAPODS_DISABLE_STATS: 'true'
@@ -352,9 +353,9 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
-      - name: Select Xcode 26.3
+      - name: Select Xcode 27.2
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sudo xcode-select -s /Applications/Xcode_27.2.app
           xcodebuild -version
 
       # Both iOS targets are installed before `init`, which resolves them through `cargo metadata`.

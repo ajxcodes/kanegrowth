@@ -138,24 +138,37 @@ describe('mobile workflow', () => {
         expect(preflight).toContain('sequence:')
     })
 
-    it('selects Xcode 26.3 and installs the iOS targets before init', () => {
+    it('selects Xcode 26.3 for the simulator and 27.2 for TestFlight before init', () => {
         const ios = jobSection('ios')
         const testflight = jobSection('ios-testflight')
         const targets = 'targets: aarch64-apple-ios-sim,aarch64-apple-ios'
+        const simulatorSelect = 'sudo xcode-select -s /Applications/Xcode_26.3.app'
+        const testflightSelect = 'sudo xcode-select -s /Applications/Xcode_27.2.app'
 
-        expect(ios).toContain('sudo xcode-select -s /Applications/Xcode_26.3.app')
+        expect(ios).toContain(simulatorSelect)
+        expect(testflight).toContain(testflightSelect)
+        expect(testflight).toContain('xcodebuild -version')
+        expect(ios).not.toContain('Xcode_27.2.app')
+        expect(testflight).not.toContain('Xcode_26.3.app')
+
         expect(ios).toContain(targets)
-        expect(ios.indexOf(targets)).toBeLessThan(ios.indexOf('-- init --ci'))
         expect(testflight).toContain(targets)
+        expect(ios.indexOf(simulatorSelect)).toBeLessThan(ios.indexOf('-- init --ci'))
+        expect(ios.indexOf(targets)).toBeLessThan(ios.indexOf('-- init --ci'))
+        expect(testflight.indexOf('sudo xcode-select -s /Applications/Xcode_27.2.app')).toBeLessThan(
+            testflight.indexOf('-- init --ci')
+        )
         expect(testflight.indexOf(targets)).toBeLessThan(testflight.indexOf('-- init --ci'))
     })
 
-    it('pins every iOS job to a supported macOS runner', () => {
+    it('pins the simulator job to macos-15 and the upload job to xcode-27', () => {
         const ios = jobSection('ios')
         const testflight = jobSection('ios-testflight')
 
         expect(ios).toContain('runs-on: macos-15')
-        expect(testflight).toContain('runs-on: macos-15')
+        expect(testflight).toContain('runs-on: xcode-27')
+        expect(testflight).not.toContain('runs-on: macos-15')
+        expect(ios).not.toContain('xcode-27')
         expect(workflow).not.toMatch(/macos-14/)
     })
 
@@ -236,5 +249,43 @@ describe('mobile workflow', () => {
             'security list-keychains -d user -s "$KEYCHAIN" "${existing_keychains[@]}"'
         )
         expect(testflight).not.toContain('$(security list-keychains -d user | tr -d')
+    })
+
+    it('documents the simulator/TestFlight split and the April 2027 deadline', () => {
+        const docs = fs.readFileSync(
+            resolve(repoRoot, 'docs/mobile/building-the-mobile-app.md'),
+            'utf8'
+        )
+
+        expect(docs).toContain('xcode-27')
+        expect(docs).toContain('Xcode_27.2.app')
+        expect(docs).toContain('macos-15')
+        expect(docs).toContain('Xcode_26.3.app')
+        expect(docs).toContain('April 2027')
+        expect(docs).toContain('iOS 27 SDK')
+    })
+
+    it('keeps the six Apple secrets in the TestFlight job only', () => {
+        const ios = jobSection('ios')
+        const testflight = jobSection('ios-testflight')
+        const secrets = [
+            'IOS_CERTIFICATE',
+            'IOS_CERTIFICATE_PASSWORD',
+            'IOS_MOBILE_PROVISION',
+            'APPLE_API_KEY_ID',
+            'APPLE_API_ISSUER_ID',
+            'APPLE_API_PRIVATE_KEY'
+        ]
+
+        for (const secret of secrets) {
+            expect(testflight).toContain(secret)
+            expect(ios).not.toContain(secret)
+        }
+        expect(testflight).toContain(
+            'IOS_CERTIFICATE and IOS_MOBILE_PROVISION are required for a TestFlight upload.'
+        )
+        expect(testflight).toContain(
+            'APPLE_API_KEY_ID, APPLE_API_ISSUER_ID and APPLE_API_PRIVATE_KEY are required for a TestFlight upload.'
+        )
     })
 })
