@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +31,24 @@ const mobileWorkflow = read('.github/workflows/mobile.yml')
 const serverWorkflow = read('.github/workflows/server-release.yml')
 const debugWorkflow = read('.github/workflows/debug-installers.yml')
 const versioningDoc = read('docs/versioning.md')
+
+/**
+ * Issue #52 - extract the macOS matrix leg's `inspection` block scalar so its shell can be
+ * asserted directly. `inspection: |` is indented 12 spaces; its content uses 14.
+ */
+const macosInspection = (() => {
+    const leg = (debugWorkflow.split('name: macOS dmg')[1] ?? '').split('runs-on:')[0] ?? ''
+    const lines = leg.split('\n')
+    const start = lines.findIndex((line) => line.trim() === 'inspection: |')
+    if (start === -1) return ''
+    const indent = ' '.repeat(14)
+    const block: string[] = []
+    for (const line of lines.slice(start + 1)) {
+        if (line.trim() !== '' && !line.startsWith(indent)) break
+        block.push(line.slice(indent.length))
+    }
+    return block.join('\n')
+})()
 
 describe('debug installer CI builds and inspects MSI deb rpm and dmg (TR-8)', () => {
     it('keeps a native matrix leg per platform with its exact bundle list', () => {
@@ -73,6 +92,45 @@ describe('debug installer runners stay buildable (issue #50 retro)', () => {
         expect(debugWorkflow).not.toMatch(/macos-14/)
         expect(releaseWorkflow).not.toMatch(/macos-14/)
         expect(mobileWorkflow).not.toMatch(/macos-14/)
+    })
+})
+
+describe('debug macOS dmg evidence inspects the mounted artifact (issue #52)', () => {
+    it('mounts the produced dmg and reads the plist of the app inside it', () => {
+        expect(macosInspection).toContain(
+            'hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"',
+        )
+        expect(macosInspection).toContain('app="$mount/KaneGrowth.app"')
+        expect(macosInspection).toContain('test -d "$app"')
+        expect(macosInspection).toContain(
+            "/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \"$app/Contents/Info.plist\"",
+        )
+        expect(macosInspection).toContain(
+            "/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' \"$app/Contents/Info.plist\"",
+        )
+        expect(macosInspection).toContain('hdiutil imageinfo "$dmg"')
+    })
+
+    it('no longer inspects the build directory the dmg bundler cleans up', () => {
+        expect(macosInspection).not.toContain('target/debug/bundle/macos')
+        expect(debugWorkflow).not.toContain('app="target/debug/bundle/macos/KaneGrowth.app"')
+    })
+
+    it('fails before mounting when the build produced no dmg', () => {
+        const guard = macosInspection.indexOf('test -n "$dmg"')
+        expect(guard).toBeGreaterThan(-1)
+        expect(guard).toBeLessThan(macosInspection.indexOf('hdiutil attach "$dmg"'))
+    })
+
+    it('detaches the mounted dmg on every exit path', () => {
+        expect(macosInspection).toMatch(/trap 'hdiutil detach "\$mount"[^']*' EXIT/)
+        expect(macosInspection.indexOf('hdiutil attach "$dmg"')).toBeLessThan(
+            macosInspection.indexOf("trap '"),
+        )
+    })
+
+    it('keeps the macOS inspection block valid bash', () => {
+        expect(() => execFileSync('bash', ['-n'], { input: macosInspection })).not.toThrow()
     })
 })
 
