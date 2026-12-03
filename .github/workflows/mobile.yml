@@ -7,9 +7,11 @@ name: Mobile Builds
 # `paths:` is a deliberate superset of the plan's `apps/web/**` + `crates/**` list: `shared/**` is
 # imported by the web bundle, so a change there must rebuild the mobile artifacts too.
 #
-# `apps/web/src-tauri/gen/apple` is produced by `tauri ios init` on a macOS + Xcode host and is not
-# committed yet (see docs/mobile/building-the-mobile-app.md). The `preflight` job publishes whether
-# that tree is present so the iOS jobs skip cleanly instead of failing every mobile-touching PR.
+# Both iOS jobs generate `apps/web/src-tauri/gen/apple` on the macOS runner with
+# `tauri ios init --ci`, so no native iOS tree is committed and nothing gates the jobs on one.
+# `macos-15` is pinned (macOS 14 is retired) with Xcode 26.3 selected explicitly, so the machine is
+# stable and the toolchain does not float with the image default (see
+# docs/mobile/building-the-mobile-app.md).
 
 on:
   pull_request:
@@ -46,32 +48,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # `hashFiles` is only available in step contexts (a job-level `if:` is evaluated before the
-  # workspace is checked out), so this preflight publishes the presence of the iOS project as a job
-  # output instead of testing `hashFiles` in `jobs.<job_id>.if`. It also allocates the two-digit
-  # same-UTC-day Android build sequence once per workflow (issue #50): a date-keyed cache counter,
-  # never `github.run_number`, passed to the android job as `KG_BUILD_SEQUENCE`.
+  # Allocates the two-digit same-UTC-day Android build sequence once per workflow (issue #50): a
+  # date-keyed cache counter, never `github.run_number`, passed to the android job as
+  # `KG_BUILD_SEQUENCE`. The iOS jobs do not depend on this job; they generate their project on
+  # their own runner.
   preflight:
-    name: Preflight (iOS project + Android build sequence)
+    name: Preflight (Android build sequence)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      ios_present: ${{ steps.detect.outputs.ios_present }}
       sequence: ${{ steps.allocate.outputs.sequence }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Detect apps/web/src-tauri/gen/apple
-        id: detect
-        env:
-          IOS_TREE_HASH: ${{ hashFiles('apps/web/src-tauri/gen/apple/**') }}
-        run: |
-          if [ -n "$IOS_TREE_HASH" ]; then
-            echo "ios_present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ios_present=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping the iOS jobs: apps/web/src-tauri/gen/apple has not been committed yet."
-          fi
 
       - name: Compute the UTC date key
         id: date
@@ -234,13 +222,17 @@ jobs:
           path: dist/mobile/android
           if-no-files-found: error
 
-  # Skipped until `gen/apple` is committed from a macOS + Xcode host (see the `preflight` job).
+  # The project is generated on the runner: `tauri ios init --ci` writes `gen/apple` from the
+  # pinned `@tauri-apps/cli`, so nothing has to be committed and the job runs for every change the
+  # path filter selects. The simulator `.app` is zipped with `ditto` so its executable bit and
+  # bundle symlinks survive artifact transport, and the job then installs and launches it to prove
+  # the build actually starts.
   ios:
     name: iOS simulator build
-    needs: preflight
-    if: needs.preflight.outputs.ios_present == 'true'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -250,8 +242,16 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
-      - name: Install Rust iOS simulator target
-        run: rustup target add aarch64-apple-ios-sim
+      - name: Select Xcode 26.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+
+      # `tauri ios init` runs `cargo metadata` and resolves the iOS targets, so both must exist
+      # before the generate step, not just before the build.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -260,34 +260,83 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix apps/web ci
 
-      - name: Show the Xcode version
-        run: xcodebuild -version
+      # `xcodegen` accepts a malformed bundle identifier at init and only fails later at
+      # `PRODUCT_BUNDLE_IDENTIFIER`, so assert the Xcode rules before generating anything.
+      - name: Assert the bundle identifier is valid for Xcode
+        run: |
+          # shellcheck disable=SC2016 # the JS template literal is intentionally inside single quotes
+          node -e '
+          const fs = require("node:fs")
+          const { identifier } = JSON.parse(fs.readFileSync("apps/web/src-tauri/tauri.conf.json", "utf8"))
+          if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(identifier)) {
+            console.error(`apps/web/src-tauri/tauri.conf.json identifier "${identifier}" is not a valid Xcode bundle identifier`)
+            process.exit(1)
+          }
+          '
+
+      # `pod install` inside init can hit the CocoaPods CDN on a cold runner; a bounded retry is
+      # the mitigation, and the CocoaPods stats upload is disabled for the job.
+      - name: Generate the iOS project
+        run: |
+          for attempt in 1 2 3; do
+            if npm --prefix apps/web run tauri:ios -- init --ci; then
+              exit 0
+            fi
+            echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
+            sleep "$((attempt * 15))"
+          done
+          echo "tauri ios init failed after 3 attempts" >&2
+          exit 1
 
       - name: Build the simulator app
         run: npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --ci
 
-      - name: Stage the simulator app
+      - name: Stage and zip the simulator app
         run: |
           mkdir -p dist/mobile/ios
-          find apps/web/src-tauri/gen/apple/build -maxdepth 3 -name '*.app' -exec cp -R {} dist/mobile/ios/ \;
+          APP="$(find apps/web/src-tauri/gen/apple/build -name '*.app' -type d -path '*sim*' -print -quit)"
+          test -n "$APP"
+          ditto -c -k --keepParent "$APP" dist/mobile/ios/kanegrowth-ios-simulator.zip
           ls -l dist/mobile/ios
 
       - uses: actions/upload-artifact@v4
         with:
           name: kanegrowth-ios-simulator
-          path: dist/mobile/ios
+          path: dist/mobile/ios/kanegrowth-ios-simulator.zip
           if-no-files-found: error
 
+      - name: Launch the app in a simulator
+        run: |
+          set -euo pipefail
+          APP="$(find apps/web/src-tauri/gen/apple/build -name '*.app' -type d -path '*sim*' -print -quit)"
+          test -n "$APP"
+          DEVICE="$(xcrun simctl list devices available | sed -nE 's/^[[:space:]]+iPhone[^(]*\(([0-9A-Fa-f-]{36})\).*/\1/p' | head -1)"
+          test -n "$DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+          xcrun simctl launch "$DEVICE" "$BUNDLE_ID"
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot ios-launch.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kanegrowth-ios-launch-screenshot
+          path: ios-launch.png
+          if-no-files-found: warn
+
   # Manual, secret-gated TestFlight upload. No Apple secret is referenced by the PR path above, so
-  # a fork or an unprovisioned repository can still merge. Also skipped until `gen/apple` is
-  # committed from a macOS + Xcode host.
+  # a fork or an unprovisioned repository can still merge. The project is generated on the runner
+  # with `init --ci` before signing and building.
   ios-testflight:
     name: iOS TestFlight upload (manual)
-    needs: preflight
-    if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight && needs.preflight.outputs.ios_present == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
+      COCOAPODS_DISABLE_STATS: 'true'
       IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
       IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
       IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
@@ -303,8 +352,15 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
-      - name: Install Rust device target
-        run: rustup target add aarch64-apple-ios
+      - name: Select Xcode 26.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+
+      # Both iOS targets are installed before `init`, which resolves them through `cargo metadata`.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -312,6 +368,30 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm --prefix apps/web ci
+
+      - name: Assert the bundle identifier is valid for Xcode
+        run: |
+          # shellcheck disable=SC2016 # the JS template literal is intentionally inside single quotes
+          node -e '
+          const fs = require("node:fs")
+          const { identifier } = JSON.parse(fs.readFileSync("apps/web/src-tauri/tauri.conf.json", "utf8"))
+          if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(identifier)) {
+            console.error(`apps/web/src-tauri/tauri.conf.json identifier "${identifier}" is not a valid Xcode bundle identifier`)
+            process.exit(1)
+          }
+          '
+
+      - name: Generate the iOS project
+        run: |
+          for attempt in 1 2 3; do
+            if npm --prefix apps/web run tauri:ios -- init --ci; then
+              exit 0
+            fi
+            echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
+            sleep "$((attempt * 15))"
+          done
+          echo "tauri ios init failed after 3 attempts" >&2
+          exit 1
 
       - name: Import the signing certificate and provisioning profile
         run: |
