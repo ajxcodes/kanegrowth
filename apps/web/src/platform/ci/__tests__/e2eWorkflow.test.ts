@@ -15,7 +15,7 @@ const repoRoot = resolve(testDir, '../../../../../..')
 
 const read = (relativePath: string): string => readFileSync(resolve(repoRoot, relativePath), 'utf8')
 
-const REQUIRED_SPECS = ['analytics', 'branding', 'envelope-budgeting', 'standalone-demo-data']
+const REQUIRED_SPECS = ['analytics', 'branding', 'envelope-budgeting', 'standalone-demo-data', 'version']
 
 /** Slice one `jobs.<id>` mapping out of the workflow so assertions cannot match a sibling job. */
 const jobBlock = (workflow: string, jobId: string): string => {
@@ -90,10 +90,20 @@ describe('CI runs the real feature E2E suites (issue #17)', () => {
         expect(frontend).toContain('run: npm run typecheck')
         expect(frontend).toContain('run: npm run test')
         expect(frontend).toContain('run: npm run build')
+        // Issue #50: the auto-tag job is gone, so the gates are asserted individually instead of
+        // through the removed aggregator `needs` list.
         expect(jobBlock(workflow, 'rust')).toContain('cargo test --workspace')
         expect(jobBlock(workflow, 'container-build')).toContain('docker build -t kanegrowth:ci .')
-        expect(workflow).toContain(
-            'needs: [lint-workflows, frontend, rust, e2e, e2e-standalone, container-build]'
-        )
+        // The root VERSION record is checked before anything is built.
+        expect(jobBlock(workflow, 'frontend')).toContain('npm run version:check')
+    })
+
+    it('has no repository-wide auto-tag and no path filter that can skip a VERSION change', () => {
+        expect(workflow).not.toContain('ajxcodes/auto-tag')
+        expect(workflow).not.toContain('tag-prefix: v')
+        // `on:` in ci.yml must stay a plain branch/pull_request trigger: a `paths:` filter here
+        // could exclude a version-only change from the compose e2e pairing (issue #50).
+        const trigger = workflow.split('jobs:')[0]
+        expect(trigger).not.toMatch(/\n\s+paths:/)
     })
 })

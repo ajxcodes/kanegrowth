@@ -14,3 +14,7 @@ interface ImportMetaEnv {
 interface ImportMeta {
     readonly env: ImportMetaEnv
 }
+
+// Issue #50: the immutable build snapshot Vite injects via `define` (vite.config.ts). Consumed
+// only through `src/lib/buildMetadata.ts` so no module reads scattered `import.meta.env` values.
+declare const __KG_BUILD_METADATA__: import('./lib/buildMetadata').ClientBuildMetadata

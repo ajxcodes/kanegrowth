@@ -60,6 +60,25 @@ Build one format while iterating:
 npm --prefix apps/web run tauri -- build --bundles deb
 ```
 
+## Debug builds and version stamping (issue #50)
+
+Release builds report the clean `VERSION.client` semver; development and native debug builds
+report `client+<channel>.<shortSha>.<yyyymmdd>`. Build a debug bundle with the stamped client
+metadata and target-safe native version mapping via:
+
+```bash
+node apps/web/scripts/build-desktop-debug.mjs -- --bundles deb,rpm   # Linux
+node apps/web/scripts/build-desktop-debug.mjs -- --bundles msi       # Windows
+node apps/web/scripts/build-desktop-debug.mjs -- --bundles dmg       # macOS
+```
+
+The script derives the version from the root `VERSION` record (see
+[docs/versioning.md](../versioning.md)), allocates the numeric build sequence from the generated
+`target/.kanegrowth-native-state.json` (or an explicit `KG_BUILD_SEQUENCE`), writes a temporary
+merged Tauri config, and exports one shared commit/build time to the Vite child build. Bundles
+land in the repository-root `target/debug/bundle/<kind>/` — debug packages install over their
+predecessor, but they are never published to any update feed (reinstall-over only).
+
 ## Local signing
 
 Local builds use the committed ad-hoc identity `bundle.macOS.signingIdentity: "-"` and the Windows

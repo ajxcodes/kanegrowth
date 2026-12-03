@@ -63,7 +63,7 @@ describe('mobile workflow', () => {
     it('builds the iOS simulator app without Apple secrets', () => {
         const ios = jobSection('ios')
 
-        expect(ios).toContain('runs-on: macos-14')
+        expect(ios).toContain('runs-on: macos-15')
         expect(ios).toContain('--target aarch64-sim')
         expect(ios).toContain('--no-sign')
         expect(ios).toContain('dist/mobile/ios')

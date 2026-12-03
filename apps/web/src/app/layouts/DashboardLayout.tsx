@@ -60,6 +60,7 @@ import PrivacyDataSettings from '@features/settings/components/PrivacyDataSettin
 import ExchangeRatesSettings from '@features/settings/components/ExchangeRatesSettings'
 import SyncSettings from '@features/settings/components/SyncSettings'
 import DesktopUpdateSettings from '@features/settings/components/DesktopUpdateSettings'
+import AboutSettings from '@features/settings/components/AboutSettings'
 import SyncStatusBadge from '@features/settings/components/SyncStatusBadge'
 import AppModeSettings from '@features/app-mode/components/AppModeSettings'
 import { updateUserProfile } from '@features/settings/userPreferencesApi'
@@ -495,6 +496,9 @@ const DashboardLayout: React.FC = () => {
                     {isAppLockEnabled() && isLocalOnlyMode() && <SecuritySettings />}
                     {isLocalFirstEnabled() && <EncryptedBackupSettings />}
                     {isStandaloneLocalEnabled() && <StandaloneDemoDataSettings />}
+                    {/* Issue #50: the About panel mounts on every shell (web, desktop, mobile); the
+                        desktop-only updater controls stay inside `DesktopUpdateSettings`. */}
+                    <AboutSettings />
                     <DesktopUpdateSettings />
                     {caps.syncStatus && isLocalFirstEnabled() && <SyncSettings />}
                     {isLocalPinEnabled() && <PinSettings />}

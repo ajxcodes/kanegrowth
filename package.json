@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "npm --prefix apps/web run dev",
+    "version:sync": "node apps/web/scripts/version.mjs sync",
+    "version:check": "node apps/web/scripts/version.mjs check",
     "lint": "npm --prefix apps/web run lint",
     "typecheck": "npm --prefix apps/web run typecheck",
     "test": "npm --prefix apps/web run test",

@@ -2,13 +2,20 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, userEvent } from '@/test/test-utils'
 
-const mockIsTauriRuntime = vi.fn()
+const mockIsDesktopShell = vi.fn()
 const mockCheckForDesktopUpdate = vi.fn()
 const mockInstallPendingUpdate = vi.fn()
 const mockGetInstalledVersion = vi.fn()
 
 vi.mock('@lib/isTauri', () => ({
-    isTauriRuntime: () => mockIsTauriRuntime(),
+    isTauriRuntime: () => mockIsDesktopShell(),
+}))
+
+// Issue #50: the updater is a desktop-only concern, so the panel gates on the runtime shell,
+// not the broader `isTauriRuntime()` (which is also true on Android/iOS).
+vi.mock('@lib/runtimeShell', () => ({
+    isDesktopShell: () => mockIsDesktopShell(),
+    isMobileShell: () => !mockIsDesktopShell(),
 }))
 
 vi.mock('@platform/desktop/updater', () => ({
@@ -20,7 +27,7 @@ vi.mock('@platform/desktop/updater', () => ({
 const { default: DesktopUpdateSettings } = await import('../DesktopUpdateSettings')
 
 beforeEach(() => {
-    mockIsTauriRuntime.mockReturnValue(true)
+    mockIsDesktopShell.mockReturnValue(true)
     mockGetInstalledVersion.mockResolvedValue('1.0.0')
     mockCheckForDesktopUpdate.mockResolvedValue({ available: false })
     mockInstallPendingUpdate.mockResolvedValue(undefined)
@@ -32,10 +39,19 @@ afterEach(() => {
 
 describe('DesktopUpdateSettings (V15)', () => {
     it('renders nothing outside the Tauri desktop shell', () => {
-        mockIsTauriRuntime.mockReturnValue(false)
+        mockIsDesktopShell.mockReturnValue(false)
         const { container } = render(<DesktopUpdateSettings />)
         expect(container).toBeEmptyDOMElement()
         expect(mockGetInstalledVersion).not.toHaveBeenCalled()
+    })
+
+    it('renders nothing inside a mobile Tauri shell and never invokes the updater', async () => {
+        mockIsDesktopShell.mockReturnValue(false)
+        const { container } = render(<DesktopUpdateSettings />)
+        expect(container).toBeEmptyDOMElement()
+        await waitFor(() => expect(mockGetInstalledVersion).not.toHaveBeenCalled())
+        expect(mockCheckForDesktopUpdate).not.toHaveBeenCalled()
+        expect(mockInstallPendingUpdate).not.toHaveBeenCalled()
     })
 
     it('shows the currently-installed version', async () => {

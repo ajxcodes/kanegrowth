@@ -3,8 +3,16 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # The single-container image (nginx SPA + API backend); the binary-only server image is
+      # the `api-runtime` target, published separately by server-release.yml (issue #50).
+      target: runtime
       args:
         VITE_OFFLINE_GRANT_PUBLIC_KEY: ${VITE_OFFLINE_GRANT_PUBLIC_KEY:-}
+        # Issue #50: both sides of the compose stack are stamped with the same commit/build time
+        # so the About panel and /version describe one build. CI/test-version-compose.sh export
+        # these; a bare `docker compose up` falls back to honest "unknown"/now values.
+        KG_BUILD_COMMIT: ${KG_BUILD_COMMIT:-unknown}
+        KG_BUILD_TIME: ${KG_BUILD_TIME:-}
     ports:
       - "8080:8080"
     environment:

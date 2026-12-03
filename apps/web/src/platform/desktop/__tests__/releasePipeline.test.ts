@@ -59,7 +59,7 @@ describe('release pipeline', () => {
         expect(releaseWorkflow).toMatch(/workflow_dispatch:/)
         expect(releaseWorkflow).toMatch(/push:\s*\n\s*tags:/)
         expect(releaseWorkflow).toContain('ubuntu-22.04')
-        expect(releaseWorkflow).toContain('macos-14')
+        expect(releaseWorkflow).toContain('macos-15')
         expect(releaseWorkflow).toContain('windows-latest')
     })
 
@@ -99,12 +99,23 @@ describe('release pipeline', () => {
         expect(smoke).toContain('dpkg --compare-versions')
     })
 
-    it('the auto-tag workflow no longer creates a competing GitHub release', () => {
-        expect(ciWorkflow).toContain('create-release: false')
-        expect(ciWorkflow).not.toContain('create-release: true')
+    it('ci.yml no longer auto-tags a repository-wide version and creates no release', () => {
+        // Issue #50: the `ajxcodes/auto-tag` job is removed - releases are component-scoped
+        // (`client-v*` / `server-v*`) and CI creates no GitHub release at all.
+        expect(ciWorkflow).not.toContain('ajxcodes/auto-tag')
+        expect(ciWorkflow).not.toContain('create-release:')
+        expect(ciWorkflow).not.toContain('gh release')
     })
 
-    it('the root package, Tauri config and Cargo manifest agree on one version', () => {
+    it('the root package, Tauri config and Cargo manifest agree with the VERSION record', () => {
+        // Issue #50: the expected version is derived from the root record, never hard-coded, so
+        // a client bump cannot silently drift out of this parity check.
+        const versionRecord = Object.fromEntries(
+            read('VERSION')
+                .split(/\r?\n/)
+                .filter(Boolean)
+                .map((line) => line.split('=') as [string, string]),
+        )
         const rootPackage = JSON.parse(read('package.json')) as { version: string }
         const tauriConfig = JSON.parse(read('apps/web/src-tauri/tauri.conf.json')) as {
             version: string
@@ -112,9 +123,9 @@ describe('release pipeline', () => {
         const cargoManifest = read('apps/web/src-tauri/Cargo.toml')
         const cargoVersion = /^version = "([^"]+)"$/m.exec(cargoManifest)?.[1]
 
-        expect(rootPackage.version).toBe('0.1.0')
-        expect(tauriConfig.version).toBe('0.1.0')
-        expect(cargoVersion).toBe('0.1.0')
+        expect(rootPackage.version).toBe(versionRecord.client)
+        expect(tauriConfig.version).toBe(versionRecord.client)
+        expect(cargoVersion).toBe(versionRecord.client)
     })
 
     it('the npm Tauri packages share a major/minor with their Rust crates', () => {

@@ -1,0 +1,201 @@
+name: Debug Installers
+
+# Issue #50 (AC5): native debug packaging matrix. Each leg builds the temporary debug Tauri
+# config through `build-desktop-debug.mjs` (full display stamp in the client bundle, target-safe
+# native package version mapping), inspects the produced package metadata, and uploads the
+# evidence as workflow artifacts. Nothing here publishes any update metadata or feed - debug
+# builds are install-over only (reinstall by hand), so no update manifest or update endpoint is
+# touched.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, 'phase/*', 'feature/*']
+    paths:
+      - 'apps/web/**'
+      - 'crates/**'
+      - 'shared/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/debug-installers.yml'
+  push:
+    branches: [main, 'phase/*']
+    paths:
+      - 'apps/web/**'
+      - 'crates/**'
+      - 'shared/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/debug-installers.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One shared, same-UTC-day sequence for every matrix leg. The counter is allocated once per
+  # workflow through a date-keyed cache so a later rebuild on the same day keeps increasing;
+  # global `github.run_number` is deliberately never used as a two-digit daily sequence.
+  preflight:
+    name: Allocate the daily build sequence
+    runs-on: ubuntu-latest
+    outputs:
+      sequence: ${{ steps.allocate.outputs.sequence }}
+    steps:
+      - name: Compute the UTC date key
+        id: date
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the same-day sequence counter
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build-sequence
+          key: kg-debug-build-sequence-${{ steps.date.outputs.day }}
+          restore-keys: |
+            kg-debug-build-sequence-
+
+      - name: Allocate a monotonically increasing same-day sequence
+        id: allocate
+        run: |
+          set -euo pipefail
+          previous="$(cat build-sequence 2>/dev/null || echo 0)"
+          case "$previous" in
+            ''|*[!0-9]*) previous=0 ;;
+          esac
+          sequence=$((previous + 1))
+          if [ "$sequence" -gt 99 ]; then
+            echo "::error::more than 100 debug builds allocated on ${{ steps.date.outputs.day }} (sequence cap 99)"
+            exit 1
+          fi
+          echo "$sequence" > build-sequence
+          echo "sequence=$sequence" >> "$GITHUB_OUTPUT"
+          echo "Allocated debug build sequence $sequence for $(date -u +%Y-%m-%d)"
+
+  build:
+    name: Debug ${{ matrix.name }}
+    needs: [preflight]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows MSI
+            os: windows-latest
+            build: node apps/web/scripts/build-desktop-debug.mjs -- --bundles msi
+            inspection: |
+              $msi = (Get-ChildItem target/debug/bundle/msi -Filter *.msi | Select-Object -First 1).FullName
+              if (-not $msi) { throw "no MSI produced" }
+              # Read ProductVersion straight from the MSI Property table (Windows Installer COM).
+              $installer = New-Object -ComObject WindowsInstaller.Installer
+              $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($msi, 0))
+              $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @("SELECT Value FROM Property WHERE Property='ProductVersion'"))
+              $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+              $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+              $version = $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @(1))
+              Write-Output "MSI evidence: $msi ProductVersion=$version"
+              if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "MSI ProductVersion '$version' is not major.minor.patch.build" }
+          - name: Linux deb/rpm
+            os: ubuntu-22.04
+            build: node apps/web/scripts/build-desktop-debug.mjs -- --bundles deb,rpm
+            inspection: |
+              deb="$(find target/debug/bundle/deb -name '*.deb' -type f -print -quit)"
+              rpm_file="$(find target/debug/bundle/rpm -name '*.rpm' -type f -print -quit)"
+              test -n "$deb"
+              test -n "$rpm_file"
+              dpkg-deb -f "$deb" Package Version
+              rpm -qpi "$rpm_file" | grep -E '^(Name|Version|Release)[[:space:]]*:'
+          - name: macOS dmg
+            os: macos-15
+            build: node apps/web/scripts/build-desktop-debug.mjs -- --bundles dmg
+            inspection: |
+              app="target/debug/bundle/macos/KaneGrowth.app"
+              dmg="$(find target/debug/bundle/dmg -name '*.dmg' -type f -print -quit)"
+              test -d "$app"
+              test -n "$dmg"
+              /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+              /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist"
+              hdiutil imageinfo "$dmg" >/dev/null
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: debug-installers-${{ matrix.os }}
+
+      # The build step uses `shell: bash`, so `perl` resolves to Git for Windows' minimal MSYS
+      # Perl, which lacks `Locale::Maketext::Simple` and cannot run OpenSSL's `Configure`.
+      # Point `openssl-src` at a complete Perl instead (see issue #50). `OPENSSL_SRC_PERL` must
+      # be a Windows path: it is passed straight to `Command::new`.
+      - name: Provision Strawberry Perl for vendored OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $perl = 'C:\Strawberry\perl\bin\perl.exe'
+          if (-not (Test-Path $perl)) {
+            choco install strawberryperl -y --no-progress
+          }
+          if (-not (Test-Path $perl)) { throw "Strawberry Perl missing at $perl" }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Strawberry\perl\bin'
+          Add-Content -Path $env:GITHUB_ENV -Value 'OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe'
+
+      - name: Build the debug bundle with the stamped config
+        shell: bash
+        env:
+          # The preflight-allocated same-day sequence drives the numeric MSI/WiX build field and
+          # the macOS bundle version; the deb/rpm daily sequence comes from the generated state.
+          KG_BUILD_SEQUENCE: ${{ needs.preflight.outputs.sequence }}
+          # CI knows the commit; never let a Docker/CI build report "unknown" (issue #50).
+          KG_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: ${{ matrix.build }}
+
+      - name: Inspect the produced package metadata
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          ${{ matrix.inspection }}
+
+      - name: Inspect the produced package metadata (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ${{ matrix.inspection }}
+
+      - name: Upload packaging evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-installers-${{ matrix.os }}
+          path: |
+            target/debug/bundle/**/*.msi
+            target/debug/bundle/**/*.deb
+            target/debug/bundle/**/*.rpm
+            target/debug/bundle/**/*.dmg
+            target/debug/bundle/**/*.AppImage
+          if-no-files-found: error
+          retention-days: 7

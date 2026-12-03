@@ -6,6 +6,8 @@ import { getAccessToken, setAccessToken } from './tokenStore'
 import { storeOfflineGrant } from './offlineGrant'
 import { SESSION_EXPIRED_EVENT } from './sessionEvents'
 import { getStoredRefreshToken, storeRefreshToken } from './refreshTokenStore'
+import { getBuildMetadata } from './buildMetadata'
+import { extractCompatibility, publishCompatibility } from './serverCompatibility'
 
 const client = axios.create({
     baseURL: BASE_URL,
@@ -16,6 +18,26 @@ const client = axios.create({
     },
     withCredentials: true,
 })
+
+/**
+ * Issue #50 (AC9): every request identifies the build that sent it. The server enforces the
+ * supported window on data routes from these headers, and rejected pairs are recorded with the
+ * client version so deprecation decisions stay evidence-based.
+ */
+const applyCompatibilityHeaders = (headers: InternalAxiosRequestConfig['headers']): void => {
+    const metadata = getBuildMetadata()
+    headers['X-KG-Client-Version'] = metadata.displayVersion
+    headers['X-KG-Api-Version'] = String(metadata.apiVersion)
+}
+
+/** Plain-object variant for requests that bypass the instance (the direct token refresh). */
+const compatibilityHeaderObject = (): Record<string, string> => {
+    const metadata = getBuildMetadata()
+    return {
+        'X-KG-Client-Version': metadata.displayVersion,
+        'X-KG-Api-Version': String(metadata.apiVersion),
+    }
+}
 
 interface RetryableRequest extends InternalAxiosRequestConfig {
     _retry?: boolean
@@ -101,6 +123,7 @@ client.interceptors.request.use(
         if (config.data instanceof FormData) {
             delete config.headers['Content-Type']
         }
+        applyCompatibilityHeaders(config.headers)
         return config
     },
     (error) => Promise.reject(error)
@@ -112,6 +135,18 @@ client.interceptors.response.use(
         const originalRequest = error.config as RetryableRequest | undefined
         const status = error.response?.status
         const message = error.response?.data?.message
+
+        // Issue #50 (AC9/AC10): a `426` compatibility rejection is handled before any generic
+        // error handling. Publish the compatibility event for the About panel, then preserve the
+        // error for the caller. It must never clear tokens, fire session-expiry events, start a
+        // refresh, or wipe local data - local-only mode keeps working through it.
+        if (status === 426) {
+            const compatibility = extractCompatibility(error)
+            if (compatibility) {
+                publishCompatibility(compatibility)
+            }
+            return Promise.reject(error)
+        }
 
         // Reconnect recovery is status-based, not message-based: an offline-restored session has no
         // access token, so its first authenticated request (e.g. `sync/push`) returns a plain
@@ -147,7 +182,7 @@ client.interceptors.response.use(
                 const refreshResponse = await axios.post(
                     `${BASE_URL}/auth/refresh`,
                     storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
-                    { withCredentials: true }
+                    { withCredentials: true, headers: compatibilityHeaderObject() }
                 )
                 const newToken = refreshResponse.data?.data?.token as string | undefined
                 const newOfflineGrant = refreshResponse.data?.data?.offlineGrant as string | undefined

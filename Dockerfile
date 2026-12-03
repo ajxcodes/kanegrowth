@@ -5,6 +5,8 @@
 FROM node:22-alpine AS frontend-build
 WORKDIR /app
 
+# Issue #50: the root VERSION record rides along so the build can stamp the client metadata.
+COPY VERSION ./VERSION
 COPY apps/web/package.json apps/web/package-lock.json ./apps/web/
 RUN npm --prefix apps/web ci
 
@@ -18,11 +20,20 @@ ARG VITE_API_URL=/api/v1
 # Public half of the ES256 offline-grant keypair (issue #18). Baked into the SPA bundle so the
 # deployed client can verify the server-signed grant it receives; never the private half.
 ARG VITE_OFFLINE_GRANT_PUBLIC_KEY=
+# Issue #50: build stamping. CI/compose pass the real values; a bare `docker build` without git
+# honestly reports commit "unknown" instead of guessing. The channel is release unless a debug
+# wrapper overrides it.
+ARG KG_BUILD_CHANNEL=release
+ARG KG_BUILD_COMMIT=unknown
+ARG KG_BUILD_TIME=
 ENV VITE_LOCAL_FIRST=$VITE_LOCAL_FIRST \
     VITE_STANDALONE_LOCAL=$VITE_STANDALONE_LOCAL \
     VITE_API_ORIGIN=$VITE_API_ORIGIN \
     VITE_API_URL=$VITE_API_URL \
-    VITE_OFFLINE_GRANT_PUBLIC_KEY="$VITE_OFFLINE_GRANT_PUBLIC_KEY"
+    VITE_OFFLINE_GRANT_PUBLIC_KEY="$VITE_OFFLINE_GRANT_PUBLIC_KEY" \
+    KG_BUILD_CHANNEL=$KG_BUILD_CHANNEL \
+    KG_BUILD_COMMIT=$KG_BUILD_COMMIT \
+    KG_BUILD_TIME=$KG_BUILD_TIME
 
 RUN npm --prefix apps/web run build
 
@@ -32,10 +43,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends musl-tools && r
 RUN rustup target add x86_64-unknown-linux-musl
 WORKDIR /app
 
+# Issue #50: the API build script validates the root VERSION record against the crate version.
+COPY VERSION ./VERSION
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps/web/src-tauri ./apps/web/src-tauri
 COPY apps/web/src/platform/db/migrations ./apps/web/src/platform/db/migrations
+
+# Issue #50: the server binary carries its commit and build time; git is only a local fallback
+# and is never a Docker requirement.
+ARG KG_BUILD_COMMIT=unknown
+ARG KG_BUILD_TIME=
+ENV KG_BUILD_COMMIT=$KG_BUILD_COMMIT \
+    KG_BUILD_TIME=$KG_BUILD_TIME
 
 RUN cargo build -p kanegrowth-api --release --target x86_64-unknown-linux-musl
 
@@ -71,3 +91,25 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
     CMD curl -sf http://127.0.0.1:8080/health || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
+
+# ---------- Stage 4: binary-only API runtime (server-only publication, issue #50) ----------
+# `server-release.yml` pushes this target to GHCR as ghcr.io/ajxcodes/kanegrowth-api:<server>.
+# It contains only the API binary - no nginx, no SPA - so a server release can be published
+# without republishing any client artifact. Run with the KANEGROWTH_* variables documented in
+# docs/versioning.md; `/health` and `/version` are served on the bind address.
+FROM alpine:3.20 AS api-runtime
+LABEL org.opencontainers.image.title="KaneGrowth API" \
+      org.opencontainers.image.description="KaneGrowth self-hosted API & sync server (binary-only image)." \
+      org.opencontainers.image.source="https://github.com/ajxcodes/kanegrowth" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+RUN apk add --no-cache ca-certificates curl tini
+COPY --from=backend-build /app/target/x86_64-unknown-linux-musl/release/kanegrowth-api /usr/local/bin/kanegrowth-api
+RUN mkdir -p /data
+ENV KANEGROWTH_BIND=0.0.0.0:8080 \
+    KANEGROWTH_DB_PATH=/data/kanegrowth.db \
+    KANEGROWTH_JWT_SECRET=change-me-in-production \
+    KANEGROWTH_CORS_ORIGINS=*
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=5 \
+    CMD curl -sf http://127.0.0.1:8080/health || exit 1
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/kanegrowth-api"]

@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.1.0)'
+        description: 'Client release tag (e.g. client-v0.1.0)'
         required: true
         type: string
   push:
     tags:
-      - 'v*'
+      - 'client-v*'
 
 permissions:
   contents: write
@@ -40,9 +40,11 @@ jobs:
       - name: Validate the tag matches the bundled version
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./apps/web/src-tauri/tauri.conf.json').version")"
-          if [ "$RELEASE_TAG" != "v$VERSION" ]; then
-            echo "::error::tag $RELEASE_TAG does not match bundled version v$VERSION"
+          # Issue #50: the client release version is VERSION.client (the root record), not the
+          # Tauri config alone - the sync script derives one from the other.
+          VERSION="$(node -e "const fs=require('fs');const r=Object.fromEntries(fs.readFileSync('VERSION','utf8').split(/\r?\n/).filter(Boolean).map((l)=>l.split('=')));console.log(r.client)")"
+          if [ "$RELEASE_TAG" != "client-v$VERSION" ]; then
+            echo "::error::tag $RELEASE_TAG does not match client version client-v$VERSION"
             exit 1
           fi
 
@@ -112,11 +114,11 @@ jobs:
             args: --bundles deb,rpm,appimage
             rust_targets: ''
           - name: macOS Apple Silicon
-            os: macos-14
+            os: macos-15
             args: --target aarch64-apple-darwin --bundles dmg
             rust_targets: aarch64-apple-darwin x86_64-apple-darwin
           - name: macOS Intel
-            os: macos-14
+            os: macos-15
             args: --target x86_64-apple-darwin --bundles dmg
             rust_targets: aarch64-apple-darwin x86_64-apple-darwin
           - name: Windows installers

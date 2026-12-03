@@ -1,0 +1,92 @@
+name: Server Release
+
+# Issue #50 (AC7): component-scoped server publication. A `server-v<server>` tag publishes ONLY
+# the API container image to GHCR (`api-runtime` target, binary only). No GitHub Release is
+# created and the GitHub `latest` release pointer is never edited - the desktop update client
+# reads `releases/latest/download/<update manifest>`, so GitHub Releases/latest are reserved for
+# client artifacts. Publishing the server here never touches the client draft.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Server release tag (e.g. server-v0.1.0)'
+        required: true
+        type: string
+  push:
+    tags:
+      - 'server-v*'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: server-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  IMAGE: ghcr.io/ajxcodes/kanegrowth-api
+
+jobs:
+  validate:
+    name: Validate the tag matches VERSION.server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Validate the tag matches the server version
+        run: |
+          set -euo pipefail
+          SERVER="$(node -e "const fs=require('fs');const r=Object.fromEntries(fs.readFileSync('VERSION','utf8').split(/\r?\n/).filter(Boolean).map((l)=>l.split('=')));console.log(r.server)")"
+          if [ "$RELEASE_TAG" != "server-v$SERVER" ]; then
+            echo "::error::tag $RELEASE_TAG does not match VERSION server server-v$SERVER"
+            exit 1
+          fi
+
+  publish:
+    name: Push the API image to GHCR
+    needs: [validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Collect build metadata from the tag context
+        run: |
+          set -euo pipefail
+          {
+            echo "KG_BUILD_COMMIT=$(git rev-parse --short HEAD)"
+            echo "KG_BUILD_TIME=$(git show -s --format=%cI HEAD)"
+            echo "SERVER_VERSION=$(node -e "const fs=require('fs');const r=Object.fromEntries(fs.readFileSync('VERSION','utf8').split(/\r?\n/).filter(Boolean).map((l)=>l.split('=')));console.log(r.server)")"
+          } >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the api-runtime image
+        run: |
+          set -euo pipefail
+          docker build \
+            --target api-runtime \
+            --build-arg KG_BUILD_COMMIT="$KG_BUILD_COMMIT" \
+            --build-arg KG_BUILD_TIME="$KG_BUILD_TIME" \
+            -t "$IMAGE:$SERVER_VERSION" \
+            -t "$IMAGE:latest" \
+            .
+
+      - name: Push the image
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE:$SERVER_VERSION"
+          docker push "$IMAGE:latest"
+          echo "Published $IMAGE:$SERVER_VERSION (component-scoped; no GitHub Release, no update manifest)"

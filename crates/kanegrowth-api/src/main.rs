@@ -11,6 +11,7 @@ mod offline_grant;
 mod receipts;
 mod sync;
 mod util;
+mod version;
 mod workspaces;
 
 use crate::auth::{extract_bearer, validate_access_token, Claims};
@@ -21,7 +22,7 @@ use crate::ntfy::NtfyClient;
 use axum::{
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::Json,
+    response::{IntoResponse, Json},
     routing::{delete, get, patch, post},
     Router,
 };
@@ -87,7 +88,10 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(health))
-        .nest("/api/v1", api_router())
+        // Issue #50 (AC8): public, unauthenticated, closed-struct metadata. `/health` and
+        // `/version` are the only root endpoints and are exempt from the compatibility gate.
+        .route("/version", get(version_endpoint))
+        .nest("/api/v1", open_api_router().merge(gated_api_router()))
         .layer(cors)
         .with_state(state);
 
@@ -96,7 +100,9 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-fn api_router() -> Router<AppState> {
+/// Auth routes stay outside the compatibility gate (AC9): an outdated client must still be able
+/// to refresh its session, sign out, or recover its account.
+fn open_api_router() -> Router<AppState> {
     Router::new()
         .route("/auth/register", post(auth_register))
         .route("/auth/login", post(auth_login))
@@ -123,6 +129,13 @@ fn api_router() -> Router<AppState> {
         .route("/auth/account", delete(auth_account_delete))
         .route("/auth/account/deletion-impact", get(auth_account_impact))
         .route("/auth/legal/accept", post(auth_legal_accept))
+}
+
+/// Every non-auth data/workspace/sync/notification/receipt route sits behind the compatibility
+/// middleware, applied before handler authorization so an unsupported pair receives `426`
+/// rather than an auth-dependent response.
+fn gated_api_router() -> Router<AppState> {
+    Router::new()
         .route("/workspaces", get(ws_list).post(ws_create))
         .route("/workspaces/invites/received", get(ws_received_invites))
         .route(
@@ -169,6 +182,60 @@ fn api_router() -> Router<AppState> {
             "/transactions/:id/receipts/:receipt_id",
             delete(receipts::detach),
         )
+        .layer(axum::middleware::from_fn(compatibility_gate))
+}
+
+/// Issue #50 (AC9): the compatibility gate. Requests outside the supported window receive
+/// `426` with a machine-readable reason; `/health`, `/version` and every `/api/v1/auth` route
+/// bypass this layer entirely.
+async fn compatibility_gate(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let raw_api_version = req
+        .headers()
+        .get("x-kg-api-version")
+        .and_then(|value| value.to_str().ok());
+    let compatibility = version::classify_api_version(raw_api_version, version::api_version());
+    if compatibility == version::ApiCompatibility::Supported {
+        return next.run(req).await;
+    }
+
+    // Structured, bounded telemetry: the client version is recorded so the deprecation decision
+    // (AC8/docs) is evidence-based. Never log authorization, cookies, hostnames or environment.
+    let client_version = req
+        .headers()
+        .get("x-kg-client-version")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(32).collect::<String>())
+        .unwrap_or_else(|| "unknown".to_string());
+    let route = req.uri().path().to_string();
+    let client_api = raw_api_version.map(|v| v.chars().take(8).collect::<String>());
+    tracing::warn!(
+        client_version = %client_version,
+        client_api = ?client_api,
+        reason = compatibility.reason().unwrap_or("unsupported"),
+        route = %route,
+        "rejected request outside the supported API window"
+    );
+
+    let reason = compatibility.reason().unwrap_or("unsupported");
+    let body = serde_json::json!({
+        "reason": reason,
+        "message": compatibility.message(),
+        "apiVersion": version::api_version(),
+        "supportedApiVersions": version::supported_window(version::api_version()),
+    });
+    let status = if compatibility == version::ApiCompatibility::InvalidApiVersion {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::UPGRADE_REQUIRED
+    };
+    (status, Json(body)).into_response()
+}
+
+async fn version_endpoint() -> Json<version::ServerVersionPayload> {
+    Json(version::version_payload())
 }
 
 /// Issue #25: axum's default 2 MiB extractor cap is below the 5 MiB receipt limit, so the upload
