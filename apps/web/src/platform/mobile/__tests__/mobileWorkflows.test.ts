@@ -4,9 +4,9 @@ import { dirname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * TR-13..TR-15, TR-28 - pin the mobile workflow's shape. Like `releasePipeline.test.ts`, this
- * reads the committed YAML as text so a refactor cannot quietly drop a job, an artifact upload or
- * the signature verification.
+ * TR-4..TR-11 - pin the mobile workflow's shape. Like `releasePipeline.test.ts`, this reads the
+ * committed YAML as text so a refactor cannot quietly drop a job, an artifact upload, the iOS
+ * generate-on-the-runner path or the signature verification.
  */
 
 const testDir = dirname(fileURLToPath(import.meta.url))
@@ -75,7 +75,7 @@ describe('mobile workflow', () => {
         expect(workflow).toContain('apps/web/**')
     })
 
-    it('gates the TestFlight upload behind a manual dispatch', () => {
+    it('keeps the TestFlight upload manual, secret-gated and generated on the runner', () => {
         const testflight = jobSection('ios-testflight')
 
         expect(workflow).toContain('workflow_dispatch:')
@@ -84,11 +84,20 @@ describe('mobile workflow', () => {
         )
         expect(testflight).toContain('xcrun altool --upload-app')
 
+        // The project is generated on the runner, so the Rust targets are installed through the
+        // toolchain action before `init`, not with a standalone `rustup target add` after it.
+        expect(testflight).toContain('targets: aarch64-apple-ios-sim,aarch64-apple-ios')
+        expect(testflight).toContain(
+            'IOS_CERTIFICATE and IOS_MOBILE_PROVISION are required for a TestFlight upload.'
+        )
+        expect(testflight).toContain(
+            'APPLE_API_KEY_ID, APPLE_API_ISSUER_ID and APPLE_API_PRIVATE_KEY are required for a TestFlight upload.'
+        )
+
         // The pinned tauri-cli rejects the Rust triples (`aarch64-apple-ios`); `aarch64` is the
-        // device target it accepts, while `rustup target add` above still uses the Rust triple.
+        // device target it accepts.
         expect(testflight).toContain('--target aarch64 --export-method app-store-connect')
         expect(testflight).not.toContain('--target aarch64-apple-ios')
-        expect(testflight).toContain('rustup target add aarch64-apple-ios')
     })
 
     it('gives the android job the prefixed NDK binutils openssl-src needs', () => {
@@ -117,19 +126,82 @@ describe('mobile workflow', () => {
         expect(build).toBeGreaterThan(binutils)
     })
 
-    it('skips the iOS jobs until gen/apple is committed (hashFiles guard)', () => {
+    it('generates the iOS project on the runner instead of gating on a committed gen/apple', () => {
         const preflight = jobSection('preflight')
         const ios = jobSection('ios')
         const testflight = jobSection('ios-testflight')
 
-        // `hashFiles` is step-scoped, so the tree's presence is published as a job output and the
-        // iOS jobs gate on it. Without this a missing `gen/apple` turns every mobile PR red.
-        expect(preflight).toContain("hashFiles('apps/web/src-tauri/gen/apple/**')")
-        expect(preflight).toContain('ios_present: ${{ steps.detect.outputs.ios_present }}')
-        expect(ios).toContain('needs: preflight')
-        expect(ios).toContain("needs.preflight.outputs.ios_present == 'true'")
-        expect(testflight).toContain('needs: preflight')
-        expect(testflight).toContain("needs.preflight.outputs.ios_present == 'true'")
+        expect(preflight).not.toContain('ios_present')
+        expect(ios).not.toContain('needs: preflight')
+        expect(testflight).not.toContain('needs: preflight')
+        expect(workflow).not.toContain("hashFiles('apps/web/src-tauri/gen/apple/**')")
+        expect(preflight).toContain('sequence:')
+    })
+
+    it('selects Xcode 26.3 and installs the iOS targets before init', () => {
+        const ios = jobSection('ios')
+        const testflight = jobSection('ios-testflight')
+        const targets = 'targets: aarch64-apple-ios-sim,aarch64-apple-ios'
+
+        expect(ios).toContain('sudo xcode-select -s /Applications/Xcode_26.3.app')
+        expect(ios).toContain(targets)
+        expect(ios.indexOf(targets)).toBeLessThan(ios.indexOf('-- init --ci'))
+        expect(testflight).toContain(targets)
+        expect(testflight.indexOf(targets)).toBeLessThan(testflight.indexOf('-- init --ci'))
+    })
+
+    it('pins every iOS job to a supported macOS runner', () => {
+        const ios = jobSection('ios')
+        const testflight = jobSection('ios-testflight')
+
+        expect(ios).toContain('runs-on: macos-15')
+        expect(testflight).toContain('runs-on: macos-15')
+        expect(workflow).not.toMatch(/macos-14/)
+    })
+
+    it('retries init with CocoaPods stats disabled', () => {
+        const ios = jobSection('ios')
+
+        expect(ios).toContain("COCOAPODS_DISABLE_STATS: 'true'")
+        expect(ios).toContain('for attempt in 1 2 3')
+        expect(ios).toContain('sleep')
+        expect(workflow).not.toContain('pod repo update')
+    })
+
+    it('zips the simulator app with ditto and uploads the launch screenshot', () => {
+        const ios = jobSection('ios')
+
+        expect(ios).toContain('ditto -c -k --keepParent')
+        expect(ios).toContain(
+            "find apps/web/src-tauri/gen/apple/build -name '*.app' -type d -path '*sim*'"
+        )
+        expect(ios).toContain('name: kanegrowth-ios-simulator')
+        expect(ios).toContain('path: dist/mobile/ios/kanegrowth-ios-simulator.zip')
+        expect(ios).toContain('xcrun simctl list devices available')
+        expect(ios).toContain('xcrun simctl bootstatus')
+        expect(ios).toContain('CFBundleIdentifier')
+        expect(ios).toContain('xcrun simctl launch')
+        expect(ios).toContain('xcrun simctl io')
+        expect(ios).toContain('name: kanegrowth-ios-launch-screenshot')
+        expect(ios).not.toContain('iPhone 16')
+    })
+
+    it('guards the bundle identifier before running init', () => {
+        const ios = jobSection('ios')
+
+        expect(ios).toContain('Assert the bundle identifier is valid for Xcode')
+        expect(ios).toContain('not a valid Xcode bundle identifier')
+        expect(ios.indexOf('Assert the bundle identifier is valid for Xcode')).toBeLessThan(
+            ios.indexOf('-- init --ci')
+        )
+    })
+
+    it('raises the iOS timeout for a cold runner', () => {
+        const ios = jobSection('ios')
+        const testflight = jobSection('ios-testflight')
+
+        expect(ios).toContain('timeout-minutes: 60')
+        expect(testflight).toContain('timeout-minutes: 90')
     })
 
     it('installs the App Store Connect API key and trusts the signing keychain', () => {
