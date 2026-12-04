@@ -50,6 +50,7 @@ import NotificationCenter from '@features/notifications/components/NotificationC
 import { updateNotificationPreferences } from '@features/notifications/api'
 import LoadingState from '@ui/LoadingState'
 import ProfileSettings from '@features/settings/components/ProfileSettings'
+import AppearanceSettings from '@features/settings/components/AppearanceSettings'
 import TransactionTemplatesSettings from '@features/settings/components/TransactionTemplatesSettings'
 import BackupRestoreSettings from '@features/settings/components/BackupRestoreSettings'
 import SecuritySettings from '@features/settings/components/SecuritySettings'
@@ -409,6 +410,9 @@ const DashboardLayout: React.FC = () => {
 
                     <div>
                         <p className="section-label mb-3">Preferences</p>
+                        <div className="mb-4">
+                            <AppearanceSettings />
+                        </div>
                         <CurrencySelect
                             label="Default currency"
                             value={user?.preferredCurrency ?? DEFAULT_CURRENCY}

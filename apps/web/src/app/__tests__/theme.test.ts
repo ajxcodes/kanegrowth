@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import type { AppTheme } from '@lib/theme'
 
 // V8 - dark color-scheme + themed scrollbars.
 //
@@ -71,6 +72,29 @@ describe('themed scrollbars (V8)', () => {
     })
 })
 
+function createMatchMediaMock(initialMatches: boolean) {
+    let matches = initialMatches
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    const mql = {
+        get matches() {
+            return matches
+        },
+        media: '(prefers-color-scheme: dark)',
+        addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+            listeners.add(cb)
+        },
+        removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+            listeners.delete(cb)
+        },
+        dispatchChange(nextMatches: boolean) {
+            matches = nextMatches
+            const event = { matches: nextMatches, media: '(prefers-color-scheme: dark)' } as MediaQueryListEvent
+            listeners.forEach((cb) => cb(event))
+        },
+    }
+    return mql
+}
+
 describe('theme persistence (KaneGrowth)', () => {
     it('persists and restores KaneGrowth theme preference via initTheme and applyTheme', async () => {
         const { applyTheme, initTheme, THEME_STORAGE_KEY } = await import('@lib/theme')
@@ -86,6 +110,78 @@ describe('theme persistence (KaneGrowth)', () => {
         expect(initTheme()).toBe('light')
         expect(document.documentElement.getAttribute('data-theme')).toBe('light')
 
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+    })
+
+    it('treats unknown stored theme value as dark default', async () => {
+        const { initTheme, resolveThemePreference, THEME_STORAGE_KEY } = await import('@lib/theme')
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+        localStorage.setItem(THEME_STORAGE_KEY, 'blue')
+
+        expect(resolveThemePreference()).toBe('dark')
+        expect(initTheme()).toBe('dark')
+        expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+    })
+
+    it('resolves system preference from matchMedia and follows live OS changes', async () => {
+        const { applyThemePreference, initTheme, THEME_CHANGE_EVENT, THEME_STORAGE_KEY } = await import('@lib/theme')
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+
+        const mql = createMatchMediaMock(true)
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn().mockReturnValue(mql as unknown as MediaQueryList)
+
+        localStorage.setItem(THEME_STORAGE_KEY, 'system')
+        expect(initTheme()).toBe('dark')
+        expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+
+        const events: Array<AppTheme | undefined> = []
+        const onChange = (event: Event) => {
+            events.push((event as CustomEvent<AppTheme>).detail)
+        }
+        window.addEventListener(THEME_CHANGE_EVENT, onChange)
+
+        mql.dispatchChange(false)
+
+        expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+        expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system')
+        expect(events).toContain('light')
+
+        window.removeEventListener(THEME_CHANGE_EVENT, onChange)
+        // cleanup subscription
+        applyThemePreference('dark')
+        window.matchMedia = originalMatchMedia
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+    })
+
+    it('explicit light/dark preference overrides system and stops following OS changes', async () => {
+        const { applyThemePreference, THEME_STORAGE_KEY } = await import('@lib/theme')
+        localStorage.clear()
+        document.documentElement.removeAttribute('data-theme')
+
+        const mql = createMatchMediaMock(true)
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn().mockReturnValue(mql as unknown as MediaQueryList)
+
+        applyThemePreference('system')
+        expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
+        expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system')
+
+        applyThemePreference('light')
+        expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+        expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+
+        mql.dispatchChange(false)
+        expect(document.documentElement.getAttribute('data-theme')).toBe('light')
+
+        window.matchMedia = originalMatchMedia
         localStorage.clear()
         document.documentElement.removeAttribute('data-theme')
     })
