@@ -102,9 +102,13 @@ const LockScreen: React.FC<LockScreenProps> = ({
           <h1 className="font-display text-lg font-semibold text-text-primary">{heading}</h1>
           <p className="text-sm text-text-muted mt-1">
             {storeError
-              ? storeErrorMessage ??
-                'KaneGrowth could not reach your OS secure storage. Unlock your keyring (or allow the access prompt) and retry — your data is safe.'
-              : reasonCopy[state.reason ?? 'launch'] ?? reasonCopy.launch}
+              ? (storeErrorMessage ??
+                'KaneGrowth could not reach your OS secure storage. Unlock your keyring (or allow the access prompt) and retry — your data is safe.')
+              : noDeviceAuthentication && (state.reason ?? 'launch') === 'launch'
+                ? (pinConfigured
+                  ? 'Enter your app PIN to continue.'
+                  : 'Enter your recovery code to continue.')
+                : (reasonCopy[state.reason ?? 'launch'] ?? reasonCopy.launch)}
           </p>
         </div>
 

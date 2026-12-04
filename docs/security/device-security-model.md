@@ -79,9 +79,12 @@ plaintext database) remains disabled and is never called by the lock or recovery
   key or opens a plaintext database.
 - **Biometric / credential fallback.** With biometrics available the prompt is Face ID / Touch ID /
   Android BiometricPrompt. Without enrolment, the prompt falls back to the device screen lock
-  (Android PIN/pattern, iOS passcode) and the UI states that explicitly; an app PIN remains the
-  final fallback. A device with no device authentication at all requires the app PIN or recovery
-  code.
+  (Android PIN/pattern, iOS passcode) only when the OS reports a real device credential is
+  configured (probed from OS capability, never guessed from the user agent); the UI states that
+  explicitly and an app PIN remains the final fallback. A device with no device authentication at
+  all requires the app PIN or recovery code. While the OS credential prompt is displayed, the
+  prompt-caused WebView/activity backgrounding is ignored; a genuine background/suspend still locks
+  the app, and no stale prompt success is committed or used to reopen the database after a re-lock.
 
 ## Recovery semantics (state this at setup)
 
