@@ -202,7 +202,9 @@ export default defineConfig(({ mode, command }) => {
         ],
       },
       injectManifest: {
-        globPatterns: ['**/*.{js,css,html,woff2,svg,png,ico}'],
+        // Include `wasm`: the standalone/local build's SQLite wasm fallback must be precached,
+        // or an offline reload cannot open the local store (issue #60's offline FX e2e).
+        globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png,ico}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
       devOptions: {

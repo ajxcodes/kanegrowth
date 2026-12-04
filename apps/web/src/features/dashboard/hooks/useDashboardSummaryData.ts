@@ -6,6 +6,7 @@ import { useLocalQuery } from '@platform/db/useLocalQuery'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { computeLocalDashboardSummary, type DashboardSummary as LocalDashboardSummary } from '@domain/dashboard'
 import { useUser } from '@/app/providers/useUser'
+import { useFxRates } from '@/app/providers/useFxRates'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { getApiErrorMessage } from '@lib/apiError'
 import type { ApiResponse } from '@lib/types/api'
@@ -43,6 +44,7 @@ const fetchServerSummary = async (periodQuery: PeriodQuery): Promise<ServerDashb
  */
 export const useDashboardSummaryData = (periodQuery: PeriodQuery): UseDashboardSummaryDataResult => {
     const { user } = useUser()
+    const { mergedRates } = useFxRates()
     const localFirst = isLocalFirstEnabled()
 
     const localResult = useLocalQuery(
@@ -51,9 +53,9 @@ export const useDashboardSummaryData = (periodQuery: PeriodQuery): UseDashboardS
             (db) =>
                 computeLocalDashboardSummary(db, periodQuery.startDate, periodQuery.endDate, user?.timezone || 'UTC', {
                     preferredCurrency: user?.preferredCurrency ?? 'USD',
-                    exchangeRates: user?.exchangeRates ?? {},
+                    exchangeRates: mergedRates,
                 }),
-            [periodQuery.startDate, periodQuery.endDate, user?.timezone, user?.preferredCurrency, user?.exchangeRates]
+            [periodQuery.startDate, periodQuery.endDate, user?.timezone, user?.preferredCurrency, mergedRates]
         )
     )
 

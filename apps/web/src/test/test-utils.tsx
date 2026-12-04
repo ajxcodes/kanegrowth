@@ -5,6 +5,7 @@ import type { RenderOptions } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import UserProvider from '@/app/providers/UserContext'
+import FxRatesProvider from '@/app/providers/FxRatesContext'
 import WorkspaceProvider from '@/app/providers/WorkspaceContext'
 
 interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
@@ -25,7 +26,13 @@ export const AllProviders: React.FC<{
     tree = <WorkspaceProvider>{tree}</WorkspaceProvider>
   }
   if (withUser) {
-    tree = <UserProvider>{tree}</UserProvider>
+    tree = (
+      <UserProvider>
+        <FxRatesProvider autoRefresh={false}>{tree}</FxRatesProvider>
+      </UserProvider>
+    )
+  } else {
+    tree = <FxRatesProvider autoRefresh={false}>{tree}</FxRatesProvider>
   }
 
   return <MemoryRouter initialEntries={[route]}>{tree}</MemoryRouter>

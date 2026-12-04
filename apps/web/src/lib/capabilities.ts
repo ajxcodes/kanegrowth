@@ -18,6 +18,8 @@ export interface Capabilities {
     customReports: boolean
     reportExport: boolean
     exchangeRates: boolean
+    /** Cloud-only manual pair editing; automatic rates + converter are available in every mode. */
+    manualExchangeRates: boolean
     guidedOnboarding: boolean
     desktopDownloadCta: boolean
     signInToSync: boolean
@@ -37,7 +39,8 @@ export const deriveCapabilities = (input: { mode: AppMode; isTauri: boolean }): 
         saver: cloud,
         customReports: cloud,
         reportExport: cloud,
-        exchangeRates: cloud,
+        exchangeRates: true,
+        manualExchangeRates: cloud,
         guidedOnboarding: cloud,
         desktopDownloadCta: !input.isTauri,
         signInToSync: !cloud && input.isTauri,
