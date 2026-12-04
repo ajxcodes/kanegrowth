@@ -18,6 +18,13 @@ test.describe('KaneGrowth Enhanced Analytics Suite (TR-12)', () => {
       failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`)
     })
 
+    // Offline analytics suite: opt out of automatic FX before the app boots. The
+    // currency-exchange-rates spec owns provider fetching; here it would add an
+    // external request and break the zero-external-request assertion below.
+    await page.addInitScript(() => {
+      window.localStorage.setItem('kanegrowth_fx_auto_enabled', 'false')
+    })
+
     await page.goto('/analytics', { waitUntil: 'networkidle' })
     await expect(page.getByTestId('analytics-page')).toBeVisible()
 
