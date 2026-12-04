@@ -14,6 +14,8 @@ describe('capabilities', () => {
         expect(caps.accountDeletion).toBe(false)
         expect(caps.customReports).toBe(false)
         expect(caps.switchToLocalOnly).toBe(false)
+        expect(caps.exchangeRates).toBe(true)
+        expect(caps.manualExchangeRates).toBe(false)
     })
 
     it('derives the cloud matrix and keeps download CTAs on the web only', () => {
@@ -25,6 +27,8 @@ describe('capabilities', () => {
         expect(webCloud.desktopDownloadCta).toBe(true)
         expect(webCloud.signInToSync).toBe(false)
         expect(webCloud.switchToLocalOnly).toBe(false)
+        expect(webCloud.exchangeRates).toBe(true)
+        expect(webCloud.manualExchangeRates).toBe(true)
 
         const tauriCloud = deriveCapabilities({ mode: 'cloud', isTauri: true })
         expect(tauriCloud.desktopDownloadCta).toBe(false)

@@ -9,6 +9,10 @@ interface ImportMetaEnv {
     readonly VITE_APP_LOCK?: string
     readonly VITE_DOCS_URL?: string
     readonly VITE_OFFLINE_GRANT_PUBLIC_KEY?: string
+    /** Issue #60: optional HTTPS overrides for the public FX provider chain. */
+    readonly VITE_FX_RATES_API_URL?: string
+    readonly VITE_FX_OPEN_ER_API_URL?: string
+    readonly VITE_FX_FALLBACK_API_URL?: string
 }
 
 interface ImportMeta {

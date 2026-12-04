@@ -47,4 +47,15 @@ describe('wipeLocalData (BUG-30: report a cleared PIN)', () => {
         expect(result).toEqual({ pinCleared: true })
         expect(localStorage.getItem(LEGACY_PIN_VERIFIER_KEY)).toBeNull()
     })
+
+    it('clears the automatic FX cache and setting on wipe', async () => {
+        localStorage.setItem('kanegrowth_fx_cache_v1', '{"version":1}')
+        localStorage.setItem('kanegrowth_fx_auto_enabled', 'false')
+
+        const result = await wipeLocalData()
+
+        expect(localStorage.getItem('kanegrowth_fx_cache_v1')).toBeNull()
+        expect(localStorage.getItem('kanegrowth_fx_auto_enabled')).toBeNull()
+        expect(result).toEqual({ pinCleared: false })
+    })
 })

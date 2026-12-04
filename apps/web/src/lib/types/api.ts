@@ -1,12 +1,16 @@
 // Cross-cutting API types consumed by every layer (lib/domain/platform/app included).
 // Feature-specific shapes live in `src/features/<feature>/types.ts` (RF11).
 
+import type { SupportedCurrency } from '../currencies'
+
+// Re-exported so every existing `import type { SupportedCurrency } from '@lib/types/api'`
+// call-site keeps working while `lib/currencies.ts` stays the single source of truth.
+export type { SupportedCurrency }
+
 export interface ApiResponse<T> {
     success: boolean
     data: T
 }
-
-export type SupportedCurrency = 'USD' | 'EUR' | 'KRW' | 'INR'
 
 export type DateFormat = 'dd/mm/yy' | 'yy/mm/dd' | 'mm/dd/yy'
 

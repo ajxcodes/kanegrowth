@@ -8,6 +8,7 @@ import ForgotPassword from '@features/auth/ForgotPasswordPage'
 import ResetPassword from '@features/auth/ResetPasswordPage'
 import VerifyEmail from '@features/auth/VerifyEmailPage'
 import UserProvider from './providers/UserContext'
+import FxRatesProvider from './providers/FxRatesContext'
 import WorkspaceProvider from './providers/WorkspaceContext'
 import ProtectedRoute from './routes/ProtectedRoute'
 import GuestRoute from './routes/GuestRoute'
@@ -188,36 +189,38 @@ const PostModeRedirect = () => {
 const App = () => {
     return (
         <UserProvider>
-            <Router>
-                <OfflineBanner />
-                <PostModeRedirect />
-                <MobileBackButtonMount />
-                <AppRoutes />
-                {/* Issue #50: a mobile Tauri shell renders neither updater - the PWA prompt is a
-                    browser concern and the desktop updater plugin cannot run on Android/iOS. */}
-                {(() => {
-                    const shell = resolveRuntimeShell()
-                    if (shell === 'desktop') return <DesktopUpdatePrompt />
-                    return shell === 'web' ? <UpdatePrompt /> : null
-                })()}
-                <Toaster
-                    position="top-right"
-                    toastOptions={{
-                        className: 'text-sm',
-                        style: {
-                            background: '#223530',
-                            color: '#f5f1e4',
-                            border: '1px solid #334c42',
-                        },
-                        success: {
-                            iconTheme: { primary: '#d4af37', secondary: '#0e1512' },
-                        },
-                        error: {
-                            iconTheme: { primary: '#fb7185', secondary: '#0e1512' },
-                        },
-                    }}
-                />
-            </Router>
+            <FxRatesProvider>
+                <Router>
+                    <OfflineBanner />
+                    <PostModeRedirect />
+                    <MobileBackButtonMount />
+                    <AppRoutes />
+                    {/* Issue #50: a mobile Tauri shell renders neither updater - the PWA prompt is a
+                        browser concern and the desktop updater plugin cannot run on Android/iOS. */}
+                    {(() => {
+                        const shell = resolveRuntimeShell()
+                        if (shell === 'desktop') return <DesktopUpdatePrompt />
+                        return shell === 'web' ? <UpdatePrompt /> : null
+                    })()}
+                    <Toaster
+                        position="top-right"
+                        toastOptions={{
+                            className: 'text-sm',
+                            style: {
+                                background: '#223530',
+                                color: '#f5f1e4',
+                                border: '1px solid #334c42',
+                            },
+                            success: {
+                                iconTheme: { primary: '#d4af37', secondary: '#0e1512' },
+                            },
+                            error: {
+                                iconTheme: { primary: '#fb7185', secondary: '#0e1512' },
+                            },
+                        }}
+                    />
+                </Router>
+            </FxRatesProvider>
         </UserProvider>
     )
 }

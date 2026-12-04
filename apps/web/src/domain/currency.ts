@@ -1,44 +1,39 @@
 import type { LocalDb } from '@platform/db/LocalDb'
 import { getLocalUserPrefs } from '@platform/db/localUserPrefs'
-import { convertAmount as sharedConvertAmount } from '@shared/timezone'
+import {
+  resolveConversion,
+  type ConversionInput,
+  type ConversionMeta,
+} from '@domain/fxRates'
 
-export interface LocalConversionResult {
-  convertedAmount: number
-  rateApplied: number
-  /** False when no direct or inverse rate was configured and the 1:1 fallback was used. */
-  rateConfigured: boolean
-}
+export type LocalConversionResult = ConversionMeta
 
 /**
- * Local mirror of `backend/utils/exchangeRateUtils.convertAmount`: same
- * direct/inverse/1:1-fallback resolution built on top of the shared bare
- * `convertAmount`, but reading the rate map from the local cache instead of
- * a live `User` document.
+ * Local mirror of the legacy `convertAmount` resolution, now backed by the pure
+ * FX resolver so manual-only callers (and existing signature consumers) get the
+ * same precedence plus `source`/`asOf` metadata.
+ *
+ * `rates` is the legacy `FROM_TO` manual map; automatic rates are layered in by
+ * callers that use `convertAmountWithMeta`.
  */
 export const convertAmountWithRates = (
   amount: number,
   fromCurrency: string,
   toCurrency: string,
   rates: Record<string, number>
-): LocalConversionResult => {
-  const convertedAmount = sharedConvertAmount(amount, fromCurrency, toCurrency, rates)
+): LocalConversionResult =>
+  resolveConversion(amount, fromCurrency, toCurrency, {
+    manualRates: rates,
+    autoUsdRates: {},
+  })
 
-  if (fromCurrency === toCurrency) {
-    return { convertedAmount, rateApplied: 1, rateConfigured: true }
-  }
-
-  const directKey = `${fromCurrency}_${toCurrency}`
-  if (typeof rates[directKey] === 'number') {
-    return { convertedAmount, rateApplied: rates[directKey], rateConfigured: true }
-  }
-
-  const reverseKey = `${toCurrency}_${fromCurrency}`
-  if (typeof rates[reverseKey] === 'number' && rates[reverseKey] !== 0) {
-    return { convertedAmount, rateApplied: 1 / rates[reverseKey], rateConfigured: true }
-  }
-
-  return { convertedAmount, rateApplied: 1, rateConfigured: false }
-}
+/** Converts with the full manual → automatic → 1:1 precedence. */
+export const convertAmountWithMeta = (
+  amount: number,
+  fromCurrency: string,
+  toCurrency: string,
+  input: ConversionInput
+): ConversionMeta => resolveConversion(amount, fromCurrency, toCurrency, input)
 
 export const convertAmountLocal = async (
   db: LocalDb,

@@ -591,4 +591,30 @@ describe('domain/backup: restoreLocalBackup round trip', () => {
 
     expect(await accountsRepo.list(targetDb)).toHaveLength(0)
   })
+
+  it('preserves a newly supported account currency through export and restore', async () => {
+    const sourceDb = await freshDb()
+    await accountsRepo.create(sourceDb, {
+      _id: nextId(),
+      updatedAt: nowIso(),
+      userId: 'u1',
+      workspaceId: null,
+      name: 'Manila wallet',
+      type: 'cash',
+      currency: 'PHP',
+      openingBalance: 5000,
+      currentBalance: 5000,
+      isArchived: false,
+    })
+
+    const payload = await exportLocalBackup(sourceDb, { workspaceId: null })
+    expect(payload.accounts[0].currency).toBe('PHP')
+
+    const targetDb = await freshDb()
+    await restoreLocalBackup(targetDb, payload, { userId: 'u2', targetWorkspaceId: null })
+
+    const restored = (await accountsRepo.list(targetDb)).filter((account) => account.userId === 'u2')
+    expect(restored).toHaveLength(1)
+    expect(restored[0].currency).toBe('PHP')
+  })
 })

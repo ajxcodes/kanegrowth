@@ -3,6 +3,9 @@ import { setCachedUser } from './cachedUser'
 import { clearOfflineGrant } from '@lib/offlineGrant'
 import { clearLocalEncryptionKey, hasAnyPinMaterial, purgeLocalPinKeys } from './pinStorage'
 import { setAccessToken } from '@lib/tokenStore'
+import { clearFxCache } from '@platform/fx/fxCache'
+import { clearFxAutoEnabled } from '@platform/fx/fxSettings'
+import { notifyFxStorageWiped } from '@platform/fx/fxStorageEvents'
 
 export interface WipeResult {
     /** BUG-30: a local PIN verifier was present and has now been cleared - callers on a
@@ -34,6 +37,11 @@ export const wipeLocalData = async (): Promise<WipeResult> => {
     // keys - a plain `clearPin()` would leave a legacy-named verifier behind on a device that
     // hasn't run `migrateLegacyPinKeys` yet.
     purgeLocalPinKeys()
+    // Issue #60: public, device-local FX data belongs to this device only - never let the next
+    // account on this device inherit the previous user's rates/toggle.
+    clearFxCache()
+    clearFxAutoEnabled()
+    notifyFxStorageWiped()
     setAccessToken(null)
     return { pinCleared }
 }

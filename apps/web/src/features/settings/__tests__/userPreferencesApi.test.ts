@@ -44,4 +44,28 @@ describe('userPreferencesApi', () => {
         expect(user.preferredCurrency).toBe('KRW')
         expect(axiosInstance.patch).toHaveBeenCalledWith('/auth/user', { preferredCurrency: 'KRW' })
     })
+
+    it('persists a newly added currency code in the local profile', async () => {
+        vi.mocked(isLocalOnlyMode).mockReturnValue(true)
+
+        const user = await updateUserProfile({ preferredCurrency: 'CAD' })
+
+        expect(user.preferredCurrency).toBe('CAD')
+        expect(readLocalProfile()?.preferredCurrency).toBe('CAD')
+        expect(localStorage.getItem(LOCAL_PROFILE_STORAGE_KEY)).not.toBeNull()
+        expect(axiosInstance.patch).not.toHaveBeenCalled()
+    })
+
+    it('PATCHes a newly added currency code in cloud mode', async () => {
+        vi.mocked(isLocalOnlyMode).mockReturnValue(false)
+        vi.mocked(axiosInstance.patch).mockResolvedValue({
+            success: true,
+            data: { _id: 'user1', fullName: 'Jamie', email: 'jamie@example.com', preferredCurrency: 'CAD' },
+        })
+
+        const user = await updateUserProfile({ preferredCurrency: 'CAD' })
+
+        expect(user.preferredCurrency).toBe('CAD')
+        expect(axiosInstance.patch).toHaveBeenCalledWith('/auth/user', { preferredCurrency: 'CAD' })
+    })
 })
