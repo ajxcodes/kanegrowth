@@ -7,6 +7,12 @@ the same React + Tauri v2 shell as the desktop installers. The Android project i
 command needs a Mac). The build modes are `mobile` (shipping, local-first and empty) and
 `mobile-demo` (QA only, seeds the demo household).
 
+Tag publication belongs to `.github/workflows/release.yml`: a `client-v*` tag publishes **one**
+GitHub Release containing the signed universal APK (plus the ad-hoc IPA when a development
+certificate/profile exists) and every desktop installer. `mobile.yml` is the PR/branch artifact
+path and the manual TestFlight entry point; it has no tag trigger and never creates a release. See
+[../release-checklist.md](../release-checklist.md) for the release procedure.
+
 CI does this in `.github/workflows/mobile.yml`:
 
 | Job | Runner | Artifact |
@@ -157,6 +163,29 @@ when present and applies the `release` signing config; without it, local release
 unsigned. For a local signed build, copy `gen/android/keystore.properties.example` to
 `gen/android/keystore.properties` and fill in the four values.
 
+A tagged release is strict: `release.yml` passes `--require-signing`, so a tag without the four
+`ANDROID_KEYSTORE_*` secrets fails and names them instead of publishing an uninstallable APK. The
+release page carries `KaneGrowth_<version>_universal.apk`; the AAB stays a `kanegrowth-android-aab`
+workflow artifact and is never a release asset. `apksigner verify` and an install-over
+(`adb install -r` from the previous release) are asserted before publishing. A `workflow_dispatch`
+release may set `allow_unsigned: true` for an internal preview, which records `android=unsigned`
+in `SIGNING-STATUS.txt`.
+
+## iOS release modes
+
+Inside `release.yml`, the `ios-release` job picks one of three modes from the secrets:
+
+- **TestFlight** — all six Apple secrets exist: build `--export-method app-store-connect`, upload
+  with `xcrun altool`, attach no IPA.
+- **ad-hoc** — `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD` and `IOS_MOBILE_PROVISION` exist
+  without the App Store Connect trio: attach `KaneGrowth_<version>_ad-hoc.ipa`, installable only
+  on devices whose UDIDs are in the profile.
+- **unavailable** — any iOS signing secret is missing: build nothing, attach nothing and record
+  `ios=unavailable` with the missing names.
+
+TestFlight wins when all six exist; one provisioning profile cannot serve both modes. An unsigned
+IPA is never produced or published.
+
 ## Installing on a device
 
 Android (debug or signed release APK):
@@ -201,10 +230,12 @@ team under *Signing & Capabilities*, pick the connected device and Run.
   `keystore.properties` is read at bundle time; those remain CI secrets written to the runner's
   temporary signing material.
 
-## TestFlight (manual)
+## TestFlight
 
-Automatic upload is the `ios-testflight` job: run the **Mobile Builds** workflow manually with
-`upload_testflight: true`. It runs on the arm64 `xcode-27` image and selects
+A tagged `client-v*` release uploads to TestFlight automatically when all six Apple secrets exist
+(see [iOS release modes](#ios-release-modes)). The manual path is the `ios-testflight` job: run
+the **Mobile Builds** workflow manually with `upload_testflight: true`. It runs on the arm64
+`xcode-27` image and selects
 `/Applications/Xcode_27.2.app` explicitly, because App Store Connect requires the current SDK and
 **from April 2027 iOS and iPadOS apps must be built with the iOS 27 SDK or later**; the simulator
 `ios` job stays on `macos-15` with Xcode 26.3. The job generates `gen/apple` on the runner with

@@ -1,7 +1,9 @@
-# Releasing KaneGrowth desktop builds
+# Releasing KaneGrowth client builds
 
-The release pipeline lives in `.github/workflows/release.yml`. It builds real Tauri installers on
-three operating systems and publishes them to one GitHub Release.
+The release pipeline lives in `.github/workflows/release.yml`. One `client-v*` tag builds the
+signed Android APK, the optional iOS IPA and real Tauri installers on three operating systems, and
+publishes them to **one** GitHub Release. Follow
+[docs/release-checklist.md](../release-checklist.md) for the end-to-end operator checklist.
 
 ## Version and tag flow
 
@@ -34,15 +36,21 @@ git push origin client-v0.1.0
 ```
 
 The `push: tags: ['client-v*']` trigger then starts the release automatically. You can also dispatch it
-manually from **Actions → Desktop Release → Run workflow** with the `tag` input (for example
+manually from **Actions → Client Release → Run workflow** with the `tag` input (for example
 `client-v0.1.0`); the tag must already exist. A client-only change means only `client` moved in
-`VERSION`, so only this workflow (and `mobile.yml`) republishes; the server keeps its version
-and image.
+`VERSION`, so only this workflow republishes; the mobile legs run inside the same workflow and the
+server keeps its version and image.
+
+`mobile.yml` no longer has a tag trigger: it only builds PR/branch artifacts and the manual
+TestFlight upload, so a tag can never produce a second Release.
 
 ## What the pipeline produces
 
 1. **prepare** checks out the tag, validates the version, creates a **draft** GitHub Release (or
-   reuses an existing draft), and detects whether the macOS, Windows and updater secrets are set.
+   reuses an existing draft), detects every signing group and allocates the Android build
+   sequence. A tagged release is **strict**: if any of the 12 macOS/Windows/Android signing secrets
+   is missing, it fails here, names every missing variable and leaves the draft unpublished. A
+   manual dispatch may set `allow_unsigned: true` for an internal preview.
 2. **build** runs a matrix:
    - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`
    - `macos-15` → `aarch64` `.dmg`
@@ -50,15 +58,28 @@ and image.
      installs the `x86_64-apple-darwin` target. Use `macos-15-intel` if a native Intel host is
      required.)
    - `windows-latest` → `.msi`, NSIS `-setup.exe`
-   Each leg uploads its installers and updater `.sig` files to the draft. The draft stays hidden
-   if any leg fails.
-3. **publish** downloads the draft assets and generates:
-   - `SIGNING-STATUS.txt` — signed/unsigned state for macOS, Windows and the updater
+   Each leg uploads its installers and updater `.sig` files to the draft.
+3. **android** builds a `KG_BUILD_CHANNEL=release` APK, signs it with the release keystore
+   (`--require-signing` on a tag), verifies it with `apksigner`, asserts the clean `versionName`
+   and uploads `KaneGrowth_<version>_universal.apk` as a workflow artifact. The AAB is uploaded
+   separately as a workflow artifact and is never attached to the release.
+4. **ios-release** selects `testflight`, `adhoc` or `unavailable` from the secrets. TestFlight
+   uploads the App Store build; ad-hoc attaches an IPA to the release; unavailable attaches
+   nothing and records `ios=unavailable`. An unsigned IPA is never produced.
+5. **smoke-android** verifies the APK signer and, when a previous published client APK exists,
+   installs it and then `adb install -r`s the current build to prove the signing identity is stable.
+6. **publish** downloads the draft, removes stale APK/IPA/manifests, copies the workflow-artifact
+   mobile assets plus the `prepare`-rendered `SIGNING-STATUS.txt`, then generates:
    - `latest.json` — updater manifest (only when updater signing is configured)
-   - `SHA256SUMS.txt` — every asset by basename
-   It then runs `verify-release.mjs`; only if verification passes are the generated files uploaded
-   and the release switched from draft to published (`gh release edit --draft=false --latest`).
-4. **smoke-linux** downloads the published `.deb`, installs the previous release if one exists,
+   - `SHA256SUMS.txt` — every asset by basename, including the APK and the IPA when present
+
+   `SIGNING-STATUS.txt` always has five component lines: `macos`, `windows`, `updater`, `android`
+   and `ios`. It then runs `verify-release.mjs` with `--require-android`, `--require-android-signed`
+   (strict) and `--require-ipa` (ad-hoc mode). Only if verification passes are the generated files
+   uploaded and the release switched from draft to published (`gh release edit --draft=false
+   --latest`). `publish` depends on every desktop, Android, iOS and Android-smoke leg, so a failed
+   mobile leg leaves the release in draft.
+7. **smoke-linux** downloads the published `.deb`, installs the previous release if one exists,
    upgrades in place, asserts the installed version increased, and extracts the `.AppImage`.
 
 ## Verifying a release
@@ -73,8 +94,13 @@ node apps/web/src-tauri/scripts/verify-release.mjs \
   --tag "$TAG" \
   --checksums /tmp/kanegrowth-assets/SHA256SUMS.txt \
   --status /tmp/kanegrowth-assets/SIGNING-STATUS.txt \
-  --expect-updaters
+  --require-android --require-android-signed --expect-updaters
 ```
+
+Add `--require-ipa` when the release carries an ad-hoc IPA. The five `SIGNING-STATUS.txt` lines
+(`macos=`, `windows=`, `updater=`, `android=`, `ios=`) record every component; an unsigned or
+unavailable value always carries `reason=` with the missing secret names. The verifier rejects a
+missing APK/IPA, an AAB on the release and an IPA/status mismatch.
 
 Cross-platform fresh-install/upgrade checks are documented in the issue's manual smoke protocol:
 `dpkg -i` in an Ubuntu container, `hdiutil`/`spctl` on macOS, and `msiexec`/Authenticode on Windows.
@@ -117,6 +143,18 @@ Get-AuthenticodeSignature .\KaneGrowth-x.y.z-x64_en-US.msi | Format-List Status,
 
 `SIGNING-STATUS.txt` records whether the macOS notarization and Windows Authenticode assertions
 apply; skip them only for the explicit unsigned fallback.
+
+Android (automated by `smoke-android`; reproduce locally with an emulator or device):
+
+```bash
+apksigner verify --print-certs KaneGrowth_0.1.0_universal.apk
+adb install path/to/previous/KaneGrowth_0.0.9_universal.apk
+adb install -r KaneGrowth_0.1.0_universal.apk
+adb shell dumpsys package com.kanegrowth.app | grep versionName
+```
+
+The install-over succeeds only when both APKs share the same signing key; changing the Android
+release key later forces existing sideload users to uninstall and reinstall.
 
 ## Rollback
 

@@ -100,6 +100,22 @@ const shortUtcDate = (date) => {
     return `${y}-${m}-${d}`
 }
 
+/** Resolve the build channel for a native build. `KG_BUILD_CHANNEL` is authoritative (CI sets
+ * `release` for a tag), and a conflicting CLI mode is rejected instead of silently choosing one.
+ * With no env value the CLI flags keep their historical meaning. */
+export const resolveBuildChannel = ({ envChannel, isDev = false, isDebug = false } = {}) => {
+    const cliChannel = isDev ? 'dev' : isDebug ? 'debug' : 'release'
+    const raw = String(envChannel ?? '').trim()
+    if (raw === '') return cliChannel
+    if (!BUILD_CHANNELS.includes(raw)) {
+        throw new Error(`KG_BUILD_CHANNEL "${raw}" must be one of ${BUILD_CHANNELS.join(', ')}`)
+    }
+    if (raw !== cliChannel) {
+        throw new Error(`KG_BUILD_CHANNEL=${raw} conflicts with the CLI build mode ${cliChannel}`)
+    }
+    return raw
+}
+
 /** Client build metadata: release builds report the clean semver; dev/debug builds append
  * `+channel.shortSha.yyyymmdd`. Commit and build time stay available as separate fields. */
 export const createClientBuildMetadata = ({

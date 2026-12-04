@@ -5,6 +5,7 @@ import {
     createMsiVersion,
     createNativePackageVersion,
     nextAndroidVersionCode,
+    resolveBuildChannel,
 } from '../../../../scripts/version.mjs'
 import {
     getBuildMetadata,
@@ -51,6 +52,18 @@ describe('client build metadata formats (TR-3, TR-4)', () => {
         expect(debug.commit).toBe('9f3cc55')
         expect(debug.buildTime).toBe('2026-12-02T04:49:05Z')
         expect(debug.version).toBe('0.1.0')
+    })
+
+    it('the explicit build channel overrides the CLI default and rejects a conflict', () => {
+        expect(resolveBuildChannel({ envChannel: 'release' })).toBe('release')
+        expect(() => resolveBuildChannel({ envChannel: 'release', isDebug: true })).toThrow(
+            /conflict/
+        )
+        expect(resolveBuildChannel({})).toBe('release')
+        expect(resolveBuildChannel({ isDev: true })).toBe('dev')
+        expect(resolveBuildChannel({ isDebug: true })).toBe('debug')
+        expect(resolveBuildChannel({ envChannel: 'debug', isDebug: true })).toBe('debug')
+        expect(() => resolveBuildChannel({ envChannel: 'nightly' })).toThrow(/KG_BUILD_CHANNEL/)
     })
 
     it('development builds use the dev channel and preserve separate commit and build-time fields', () => {

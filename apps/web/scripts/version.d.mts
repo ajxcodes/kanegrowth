@@ -22,6 +22,11 @@ export declare function parseVersionRecord(text: string): VersionRecord
 export declare function readVersionRecord(root?: string): VersionRecord
 export declare function supportedApiVersions(api: number): number[]
 export declare function sanitizeSemverBuildId(raw: string): string
+export declare function resolveBuildChannel(input?: {
+    envChannel?: string | null
+    isDev?: boolean
+    isDebug?: boolean
+}): 'release' | 'debug' | 'dev'
 export declare function createClientBuildMetadata(input: {
     client: string
     channel: 'release' | 'debug' | 'dev'

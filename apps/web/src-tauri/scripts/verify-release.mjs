@@ -6,9 +6,12 @@
 //      (`.msi`, `.exe`, two `.dmg` - aarch64/arm64 and x64/x86_64, `.deb`, `.rpm`, `.AppImage`);
 //   2. `SHA256SUMS.txt` covers every regular asset (except itself) exactly once and every line
 //      matches the bytes on disk;
-//   3. with `--expect-updaters`, `latest.json` names the four primary platform keys, every URL
-//      targets an existing asset on the matching tag, and every signature equals `<asset>.sig`;
-//   4. the signing-status file exists and records the macOS, Windows and updater state.
+//   3. the signing-status file exists and records the macOS, Windows, updater, Android and iOS
+//      state, with a reason for every unsigned/unavailable value;
+//   4. the mobile asset rules hold: an AAB is rejected, and `--require-android`,
+//      `--require-android-signed` and `--require-ipa` demand the matching APK/IPA and status line;
+//   5. with `--expect-updaters`, `latest.json` names the four primary platform keys, every URL
+//      targets an existing asset on the matching tag, and every signature equals `<asset>.sig`.
 //
 // Exits 1 with a precise message on the first failure, and writes one summary line on success.
 
@@ -25,6 +28,8 @@ export const PRIMARY_PLATFORM_KEYS = [
 ]
 
 export const CHECKSUM_FILE_NAME = 'SHA256SUMS.txt'
+
+export const STATUS_COMPONENTS = ['macos=', 'windows=', 'updater=', 'android=', 'ios=']
 
 const isFile = (path) => existsSync(path) && statSync(path).isFile()
 
@@ -144,14 +149,91 @@ function verifyLatestJson({ assetsDir, tag, latestPath, assets }) {
     }
 }
 
-function verifyStatus(statusPath) {
-    const status = readFileSync(statusPath, 'utf8')
-    for (const key of ['macos=', 'windows=', 'updater=']) {
-        if (!status.includes(key)) {
-            throw new Error(`SIGNING-STATUS.txt is missing "${key}"`)
+function parseStatus(statusText) {
+    const values = new Map()
+    for (const line of statusText.split(/\r?\n/)) {
+        const trimmed = line.trim()
+        if (trimmed === '') continue
+        const index = trimmed.indexOf('=')
+        if (index === -1) {
+            throw new Error(`SIGNING-STATUS.txt has a malformed line: ${trimmed}`)
+        }
+        const key = trimmed.slice(0, index).trim()
+        const value = trimmed.slice(index + 1).trim()
+        if (values.has(key)) {
+            throw new Error(`SIGNING-STATUS.txt has a duplicate "${key}=" line`)
+        }
+        values.set(key, value)
+    }
+    return values
+}
+
+function verifyStatus(statusText) {
+    const values = parseStatus(statusText)
+    for (const component of STATUS_COMPONENTS) {
+        if (!values.has(component.slice(0, -1))) {
+            throw new Error(`SIGNING-STATUS.txt is missing "${component}"`)
+        }
+    }
+    for (const [key, value] of values) {
+        if (/^(unsigned|unavailable)\b/.test(value) && !value.includes('reason=')) {
+            throw new Error(`SIGNING-STATUS.txt "${key}=${value}" is missing reason=`)
         }
     }
 }
+
+const hasAsset = (assets, pattern) => assets.some((name) => pattern.test(name))
+
+/**
+ * Mobile-asset rules, independent of the desktop installer matrix:
+ *   - an `.aab` is a CI artifact and never a release asset;
+ *   - `--require-android` demands an APK, `--require-android-signed` also an `android=signed`;
+ *   - `--require-ipa` demands an IPA and an `ios=adhoc` claim;
+ *   - an IPA and `ios=unavailable`/`ios=testflight` never coexist (a TestFlight build is not a
+ *     sideloadable asset), and an `ios=adhoc` claim with no IPA is a lie.
+ */
+function verifyMobileAssets({ assets, statusText, options }) {
+    if (hasAsset(assets, /\.aab$/i)) {
+        throw new Error('the AAB is a CI artifact and must not be a release asset')
+    }
+
+    const status = statusText ? parseStatus(statusText) : null
+    const androidValue = status?.get('android') ?? ''
+    const iosValue = status?.get('ios') ?? ''
+    const hasApk = hasAsset(assets, /\.apk$/i)
+    const hasIpa = hasAsset(assets, /\.ipa$/i)
+
+    if (options.requireAndroidSigned && !hasApk) {
+        throw new Error('missing mobile asset: .apk (--require-android-signed)')
+    }
+    if (options.requireAndroid && !hasApk) {
+        throw new Error('missing mobile asset: .apk (--require-android)')
+    }
+    if (options.requireAndroidSigned && !/^signed\b/.test(androidValue)) {
+        throw new Error(
+            `SIGNING-STATUS.txt records android=${androidValue} but --require-android-signed demands android=signed`
+        )
+    }
+
+    if (options.requireIpa && !hasIpa) {
+        throw new Error('missing mobile asset: .ipa (--require-ipa)')
+    }
+    if (options.requireIpa && !/^adhoc\b/.test(iosValue)) {
+        throw new Error(
+            `SIGNING-STATUS.txt records ios=${iosValue} but --require-ipa demands ios=adhoc`
+        )
+    }
+
+    if (hasIpa && /^(unavailable|testflight)\b/.test(iosValue)) {
+        throw new Error(
+            `an .ipa asset is attached but SIGNING-STATUS.txt records ios=${iosValue}; no unsigned or TestFlight IPA may be a release asset`
+        )
+    }
+    if (/^adhoc\b/.test(iosValue) && !hasIpa) {
+        throw new Error('SIGNING-STATUS.txt claims ios=adhoc but no .ipa asset is attached')
+    }
+}
+
 
 export function verifyRelease(options) {
     const assetsDir = resolve(options.assetsDir)
@@ -160,21 +242,25 @@ export function verifyRelease(options) {
     }
 
     const assets = listAssets(assetsDir)
+
+    let statusText = null
+    if (options.status) {
+        const statusPath = resolve(options.status)
+        if (!isFile(statusPath)) {
+            throw new Error(`signing-status file does not exist: ${statusPath}`)
+        }
+        statusText = readFileSync(statusPath, 'utf8')
+        verifyStatus(statusText)
+    }
+
     verifyInstallers(assets)
+    verifyMobileAssets({ assets, statusText, options })
 
     const checksumPath = resolve(options.checksums ?? join(assetsDir, CHECKSUM_FILE_NAME))
     if (!isFile(checksumPath)) {
         throw new Error(`checksum file does not exist: ${checksumPath}`)
     }
     verifyChecksums(assetsDir, assets, checksumPath)
-
-    if (options.status) {
-        const statusPath = resolve(options.status)
-        if (!isFile(statusPath)) {
-            throw new Error(`signing-status file does not exist: ${statusPath}`)
-        }
-        verifyStatus(statusPath)
-    }
 
     if (options.expectUpdaters) {
         const latestPath = resolve(options.latest ?? join(assetsDir, 'latest.json'))
@@ -184,7 +270,11 @@ export function verifyRelease(options) {
         verifyLatestJson({ assetsDir, tag: options.tag, latestPath, assets })
     }
 
-    return 'verified installers: msi, exe, dmg (aarch64 + x64), deb, rpm, appimage'
+    const formats = ['msi', 'exe', 'dmg (aarch64 + x64)', 'deb', 'rpm', 'appimage']
+    if (options.requireAndroid) formats.push('apk')
+    if (options.requireAndroidSigned) formats.push('signed apk')
+    if (options.requireIpa) formats.push('ipa')
+    return `verified installers: ${formats.join(', ')}`
 }
 
 function parseArgs(argv) {
@@ -195,6 +285,9 @@ function parseArgs(argv) {
         checksums: null,
         status: null,
         expectUpdaters: false,
+        requireAndroid: false,
+        requireAndroidSigned: false,
+        requireIpa: false,
     }
     const flags = {
         '--assets-dir': 'assetsDir',
@@ -207,6 +300,18 @@ function parseArgs(argv) {
         const arg = argv[index]
         if (arg === '--expect-updaters') {
             options.expectUpdaters = true
+            continue
+        }
+        if (arg === '--require-android') {
+            options.requireAndroid = true
+            continue
+        }
+        if (arg === '--require-android-signed') {
+            options.requireAndroidSigned = true
+            continue
+        }
+        if (arg === '--require-ipa') {
+            options.requireIpa = true
             continue
         }
         const key = flags[arg]

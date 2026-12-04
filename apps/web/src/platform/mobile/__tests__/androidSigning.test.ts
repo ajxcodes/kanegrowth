@@ -120,6 +120,21 @@ describe('Android signing provisioner', () => {
         expect(decodeKeystore(base64Keystore)).toEqual(keystoreBytes)
     })
 
+    it('--require-signing fails a tag build that has no keystore and names every secret', () => {
+        const root = makeTemp()
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        const exit = main(['--require-signing'], {
+            ANDROID_SIGNING_GEN_DIR: path.join(root, 'gen/android'),
+        })
+
+        expect(exit).toBe(1)
+        const message = error.mock.calls.map((call) => call.join(' ')).join('\n')
+        expect(message).toContain('ANDROID_KEYSTORE_BASE64')
+        expect(message).toContain('tagged release requires a signed Android APK')
+        expect(fs.existsSync(path.join(root, 'gen/android/keystore.properties'))).toBe(false)
+    })
+
     it('keeps the decoded keystore outside the android project for both env shapes', () => {
         const androidGenDir = path.resolve(process.cwd(), 'src-tauri/gen/android')
         const runner = resolveSigningTempDir({ RUNNER_TEMP: '/tmp/kanegrowth-runner' })

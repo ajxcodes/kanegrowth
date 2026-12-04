@@ -78,7 +78,9 @@ describe('release pipeline', () => {
         expect(releaseWorkflow).toContain('releaseDraft: true')
         expect(releaseWorkflow).toContain('gh release edit')
         expect(releaseWorkflow).toContain('--draft=false')
-        expect(jobSection(releaseWorkflow, 'publish')).toContain('needs: [prepare, build]')
+        expect(jobSection(releaseWorkflow, 'publish')).toContain(
+            'needs: [prepare, build, android, ios-release, smoke-android]'
+        )
     })
 
     it('the workflow publishes SHA256SUMS.txt and a generated latest.json', () => {
@@ -89,6 +91,38 @@ describe('release pipeline', () => {
         expect(publish).toContain('SHA256SUMS.txt')
         expect(publish).toContain('latest.json')
         expect(publish).toContain('SIGNING-STATUS.txt')
+    })
+
+    it('the publish job requires every desktop and mobile leg before un-drafting', () => {
+        expect(jobSection(releaseWorkflow, 'publish')).toContain(
+            'needs: [prepare, build, android, ios-release, smoke-android]'
+        )
+    })
+
+    it('documents one release checklist covering version, secrets, tag, assets and rollback', () => {
+        const checklistPath = resolve(repoRoot, 'docs/release-checklist.md')
+        expect(fs.existsSync(checklistPath)).toBe(true)
+        const checklist = fs.readFileSync(checklistPath, 'utf8')
+        const mobileDocs = read('docs/mobile/building-the-mobile-app.md')
+
+        for (const needle of [
+            'VERSION',
+            'version:sync',
+            'codeloop release',
+            'client-v',
+            'sha256sum -c',
+            'Rollback',
+            'ANDROID_KEYSTORE_BASE64',
+            'APPLE_CERTIFICATE',
+            'WINDOWS_CERTIFICATE',
+            'IOS_CERTIFICATE',
+            'IOS_MOBILE_PROVISION',
+            'APPLE_API_KEY_ID',
+            'TAURI_SIGNING_PRIVATE_KEY',
+        ]) {
+            expect(checklist).toContain(needle)
+        }
+        expect(mobileDocs).toContain('release-checklist.md')
     })
 
     it('the Linux smoke job installs the deb and upgrades from the previous release', () => {

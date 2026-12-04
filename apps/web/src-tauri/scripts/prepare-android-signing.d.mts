@@ -15,6 +15,7 @@ export function prepareAndroidSigning(input: {
     env: Record<string, string | undefined>
     genDir: string
     tempDir: string
+    required?: boolean
 }): {
     signed: boolean
     storeFile: string | null

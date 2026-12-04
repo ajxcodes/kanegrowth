@@ -159,8 +159,10 @@ cleared, no refresh starts, and local data is never wiped. Local-only mode shows
 
 ## Component-scoped releases
 
-- A **client** change edits only `client` in `VERSION`; a `client-v<client>` tag publishes only
-  client artifacts (desktop installers via `release.yml`, mobile artifacts via `mobile.yml`).
+- A **client** change edits only `client` in `VERSION`; a `client-v<client>` tag publishes exactly
+  one GitHub Release with the desktop installers and the signed universal APK (plus the ad-hoc IPA
+  when a development certificate/profile exists). `mobile.yml` is the PR/branch artifact path and
+  the manual TestFlight entry point; it never publishes a release.
 - A **server** implementation change edits only `server`; a `server-v<server>` tag publishes
   only the API image (`ghcr.io/ajxcodes/kanegrowth-api:<server>` via `server-release.yml`, built
   from the binary-only `api-runtime` Docker target).

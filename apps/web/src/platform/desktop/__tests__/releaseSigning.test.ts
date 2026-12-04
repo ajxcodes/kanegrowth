@@ -111,12 +111,17 @@ describe('Release workflow signing', () => {
         }
     })
 
-    it('the release workflow publishes a signing-status asset that explains unsigned fallbacks', () => {
-        const workflow = readReleaseWorkflow()
-        expect(workflow).toContain('SIGNING-STATUS.txt')
-        expect(workflow).toMatch(/macos=unsigned reason=/)
-        expect(workflow).toMatch(/windows=unsigned reason=/)
-        expect(workflow).toMatch(/updater=unsigned reason=/)
+    it('the signing-status renderer explains every unsigned fallback', () => {
+        const script = fs.readFileSync(
+            resolve(repoRoot, 'apps/web/src-tauri/scripts/release-signing-status.mjs'),
+            'utf8'
+        )
+        expect(script).toMatch(/macos=unsigned reason=/)
+        expect(script).toMatch(/windows=unsigned reason=/)
+        expect(script).toMatch(/updater=unsigned reason=/)
+        expect(script).toMatch(/android=unsigned reason=/)
+        expect(script).toMatch(/ios=unavailable reason=/)
+        expect(readReleaseWorkflow()).toContain('release-signing-status.mjs')
     })
 
     it('ad-hoc signing alone does not satisfy the macOS release assertion', () => {
