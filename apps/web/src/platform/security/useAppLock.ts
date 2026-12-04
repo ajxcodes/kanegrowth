@@ -27,6 +27,25 @@ const TICK_INTERVAL_MS = 5_000
 const LOCKOUT_TICK_INTERVAL_MS = 1_000
 const DESKTOP_HIDE_SUSPEND_MS = 30_000
 
+type BiometricAttemptState = {
+  active: boolean
+  backgrounded: boolean
+  suspended: boolean
+  manualLocked: boolean
+}
+
+const createBiometricAttempt = (): BiometricAttemptState => ({
+  active: false,
+  backgrounded: false,
+  suspended: false,
+  manualLocked: false,
+})
+
+const settleVisibility = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0)
+  })
+
 export interface AppLockController {
   state: LockState
   inactivityMs: number
@@ -68,6 +87,7 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
   const dbClosedRef = useRef(false)
   const previousStateRef = useRef<LockState>(state)
   const biometricAttemptsRef = useRef(0)
+  const biometricAttemptRef = useRef<BiometricAttemptState>(createBiometricAttempt())
 
   const safeDispatch = useCallback((event: LockEvent) => dispatch(event), [])
 
@@ -169,6 +189,11 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
       if (document.hidden) {
         hiddenAt = runtime.now()
         if (isMobilePlatform()) {
+          if (biometricAttemptRef.current.active) {
+            biometricAttemptRef.current.backgrounded = true
+            hiddenAt = null
+            return
+          }
           safeDispatch({ type: 'BACKGROUND', now: hiddenAt })
         }
         return
@@ -176,6 +201,10 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
       const hiddenSince = hiddenAt
       hiddenAt = null
       if (hiddenSince !== null && runtime.now() - hiddenSince >= DESKTOP_HIDE_SUSPEND_MS) {
+        if (biometricAttemptRef.current.active) {
+          biometricAttemptRef.current.suspended = true
+          return
+        }
         safeDispatch({ type: 'SUSPEND', now: runtime.now() })
       }
     }
@@ -189,6 +218,10 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
     let cancelled = false
     let unlisten: (() => void) | null = null
     void listen('security://suspend', () => {
+      if (biometricAttemptRef.current.active) {
+        biometricAttemptRef.current.suspended = true
+        return
+      }
       safeDispatch({ type: 'SUSPEND', now: runtime.now() })
     })
       .then((stop) => {
@@ -206,7 +239,13 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
 
   // Manual "Lock now" from Settings.
   useEffect(() => {
-    const onLockRequest = () => safeDispatch({ type: 'MANUAL_LOCK', now: runtime.now() })
+    const onLockRequest = () => {
+      if (biometricAttemptRef.current.active) {
+        biometricAttemptRef.current.manualLocked = true
+        return
+      }
+      safeDispatch({ type: 'MANUAL_LOCK', now: runtime.now() })
+    }
     window.addEventListener(LOCK_REQUEST_EVENT, onLockRequest)
     return () => window.removeEventListener(LOCK_REQUEST_EVENT, onLockRequest)
   }, [runtime, safeDispatch])
@@ -246,9 +285,34 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
           })
           return
         }
-        await runtime.reopenDb()
+        // AC4: commit the unlock before reopening DB. Keep the DB handle closed while the UI is
+        // locked/uncommitted; normal suspend/background handlers close it via the lock effect.
         dbClosedRef.current = false
         safeDispatch({ type: 'SUCCESS', now: now() })
+        try {
+          await runtime.reopenDb()
+          if (dbClosedRef.current) {
+            // A lock transition closed the handle while reopen was in flight; keep it closed.
+            await runtime.closeDb().catch(() => {
+              // Best effort: the gate is already locked.
+            })
+            return
+          }
+          dbClosedRef.current = false
+        } catch (error) {
+          dbClosedRef.current = true
+          await runtime.closeDb().catch(() => {
+            // Best effort: fail closed into store error.
+          })
+          safeDispatch({
+            type: 'STORE_ERROR',
+            now: now(),
+            message:
+              error instanceof SecureStoreError
+                ? error.message
+                : messageOf(error),
+          })
+        }
       } catch (error) {
         safeDispatch({
           type: 'STORE_ERROR',
@@ -266,24 +330,114 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
   const unlockWithBiometrics = useCallback(async () => {
     const now = () => runtime.now()
     safeDispatch({ type: 'ATTEMPT', method: 'biometric', now: now() })
+    const attempt: BiometricAttemptState = {
+      active: true,
+      backgrounded: false,
+      suspended: false,
+      manualLocked: false,
+    }
+    biometricAttemptRef.current = attempt
     let ok = false
     try {
       ok = await runtime.getBiometricVerifier().authenticate('Unlock KaneGrowth')
     } catch {
       ok = false
     }
+
+    // Keep the guard active through settle/commit so suspend/manual-lock events cannot slip
+    // through the post-authenticate or post-reopen window and leave the DB open behind a locked UI.
+    const abortLocked = async (type: 'SUSPEND' | 'MANUAL_LOCK' | 'BACKGROUND', closeDb: boolean) => {
+      biometricAttemptRef.current = createBiometricAttempt()
+      if (closeDb) {
+        await runtime.closeDb().catch(() => {
+          // Best effort: the gate stays locked regardless.
+        })
+        dbClosedRef.current = true
+      }
+      safeDispatch({ type, now: now() })
+    }
+
+    if (attempt.suspended) {
+      await abortLocked('SUSPEND', false)
+      return
+    }
+
+    if (attempt.manualLocked) {
+      await abortLocked('MANUAL_LOCK', false)
+      return
+    }
+
+    if (attempt.backgrounded) {
+      await settleVisibility()
+      if (attempt.suspended) {
+        await abortLocked('SUSPEND', false)
+        return
+      }
+      if (attempt.manualLocked) {
+        await abortLocked('MANUAL_LOCK', false)
+        return
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        await abortLocked('BACKGROUND', false)
+        return
+      }
+    }
+
     if (ok) {
+      // AC4: do not reopen the DB before the unlock is committed. Resolve any genuine
+      // background/suspend/manual-lock race while the UI is still locked and the DB is closed.
+      if (attempt.suspended) {
+        await abortLocked('SUSPEND', false)
+        return
+      }
+      if (attempt.manualLocked) {
+        await abortLocked('MANUAL_LOCK', false)
+        return
+      }
+      if (attempt.backgrounded || (typeof document !== 'undefined' && document.hidden && isMobilePlatform())) {
+        await settleVisibility()
+        if (attempt.suspended) {
+          await abortLocked('SUSPEND', false)
+          return
+        }
+        if (attempt.manualLocked) {
+          await abortLocked('MANUAL_LOCK', false)
+          return
+        }
+        if (typeof document !== 'undefined' && document.hidden && isMobilePlatform()) {
+          await abortLocked('BACKGROUND', false)
+          return
+        }
+      }
+
+      // Commit the unlock first (UI no longer locked), then reopen the DB. This keeps the
+      // DB handle closed while the UI is locked/uncommitted (AC4). Normal suspend/background
+      // handlers remain effective after commit and will close the DB via the lock effect.
+      biometricAttemptRef.current = createBiometricAttempt()
       biometricAttemptsRef.current = 0
+      dbClosedRef.current = false
+      safeDispatch({ type: 'SUCCESS', now: now() })
       try {
         await runtime.reopenDb()
+        if (dbClosedRef.current) {
+          // A lock transition closed the handle while reopen was in flight; keep it closed.
+          await runtime.closeDb().catch(() => {
+            // Best effort: the gate is already locked.
+          })
+          return
+        }
         dbClosedRef.current = false
-        safeDispatch({ type: 'SUCCESS', now: now() })
       } catch (error) {
+        dbClosedRef.current = true
+        await runtime.closeDb().catch(() => {
+          // Best effort: fail closed into store error.
+        })
         safeDispatch({ type: 'STORE_ERROR', now: now(), message: messageOf(error) })
       }
       return
     }
 
+    biometricAttemptRef.current = createBiometricAttempt()
     biometricAttemptsRef.current += 1
     const attempts = biometricAttemptsRef.current
     const lockedUntil =
@@ -351,13 +505,26 @@ export const useAppLock = (runtime: SecurityRuntime): AppLockController => {
         // Best effort: a missing config forces re-setup, which is the desired end state.
       }
       setConfig({ ...DEFAULT_LOCK_CONFIG })
+      // AC4: commit the recovery/unlock state before reopening DB. On reopen failure, fail closed
+      // (close DB + store error) so no handle remains open behind a locked UI.
+      safeDispatch({ type: 'RECOVERY_RESTORED', now: runtime.now() })
       try {
         await runtime.reopenDb()
         dbClosedRef.current = false
-      } catch {
-        // The recovery file restored the key; a reopen failure is surfaced on the next attempt.
+      } catch (error) {
+        dbClosedRef.current = true
+        await runtime.closeDb().catch(() => {
+          // Best effort: fail closed into store error.
+        })
+        safeDispatch({
+          type: 'STORE_ERROR',
+          now: runtime.now(),
+          message:
+            error instanceof SecureStoreError
+              ? error.message
+              : messageOf(error),
+        })
       }
-      safeDispatch({ type: 'RECOVERY_RESTORED', now: runtime.now() })
       return result
     },
     [runtime, safeDispatch]

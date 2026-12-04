@@ -1,27 +1,32 @@
+import { invoke } from '@tauri-apps/api/core'
 import { authenticate, checkStatus } from '@choochmeque/tauri-plugin-biometry-api'
 import type {
   BiometricAvailability,
   BiometricVerifier,
 } from '@ports/security/BiometricVerifier'
-import { isMobilePlatform } from './platform'
 
 /**
- * Issue #43: Tauri implementation of the biometric / device-credential port.
+ * Issue #43/#59: Tauri implementation of the biometric / device-credential port.
  *
- * Issue #42: availability distinguishes enrolled biometrics from a mobile device that can still
- * fall back to its screen lock. The plugin's `authenticate(..., { allowDeviceCredential: true })`
- * already prompts for the Android device PIN/pattern or the iOS passcode, so a mobile platform
- * without enrolled biometrics reports `device-credential`. Desktop keeps `unavailable` (no
- * credential fallback exists there), and every failure still maps to `false`.
+ * Availability is probed from real OS capability (never guessed from the user agent). Biometrics
+ * come from the biometry plugin's status; device-credential availability comes from the
+ * app-owned `device_credential_available` command (KeyguardManager / LAContext). Any error or
+ * unknown result maps to `unavailable` so the UI never advertises a credential that does not exist.
  */
 export class TauriBiometricVerifier implements BiometricVerifier {
   async availability(): Promise<BiometricAvailability> {
     try {
       const status = await checkStatus()
       if (status.isAvailable) return 'biometric'
-      return isMobilePlatform() ? 'device-credential' : 'unavailable'
     } catch {
-      return isMobilePlatform() ? 'device-credential' : 'unavailable'
+      // Fall through to the real device-credential probe.
+    }
+
+    try {
+      const deviceCredentialAvailable = await invoke<boolean>('device_credential_available')
+      return deviceCredentialAvailable === true ? 'device-credential' : 'unavailable'
+    } catch {
+      return 'unavailable'
     }
   }
 

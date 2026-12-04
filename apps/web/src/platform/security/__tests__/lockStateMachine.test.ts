@@ -105,4 +105,15 @@ describe('lockStateMachine', () => {
 
     expect(reduceLockState(errored, { type: 'RETRY_STORE', now: 3 }).status).toBe('locked')
   })
+
+  it('ignores stale success after background during biometric unlock', () => {
+    const unlocking = reduceLockState(locked(0), { type: 'ATTEMPT', method: 'biometric', now: 1 })
+    expect(unlocking.status).toBe('unlocking')
+
+    const relocked = reduceLockState(unlocking, { type: 'BACKGROUND', now: 2 })
+    expect(relocked).toMatchObject({ status: 'locked', reason: 'background' })
+
+    const afterSuccess = reduceLockState(relocked, { type: 'SUCCESS', now: 3 })
+    expect(afterSuccess.status).toBe('locked')
+  })
 })

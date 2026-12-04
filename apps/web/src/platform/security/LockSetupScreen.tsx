@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { IoCopyOutline } from 'react-icons/io5'
 import { LOCK_PIN_MIN_LENGTH } from './lockVerifier'
@@ -21,7 +21,8 @@ interface LockSetupScreenProps {
  * and offers a passphrase-encrypted backup restore for a fresh install.
  */
 const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, restoreSlot }) => {
-  const [usePin, setUsePin] = useState(!controller.biometricsAvailable)
+  const [usePin, setUsePin] = useState(true)
+  const userTouchedPinToggleRef = useRef(false)
   const [pin, setPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [stage, setStage] = useState<'credentials' | 'recovery'>('credentials')
@@ -29,6 +30,16 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
   const [savedCode, setSavedCode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!controller.deviceAuthenticationAvailable) {
+      setUsePin(true)
+      return
+    }
+    if (!userTouchedPinToggleRef.current) {
+      setUsePin(false)
+    }
+  }, [controller.deviceAuthenticationAvailable])
 
   const pinConfigured = usePin
   const pinError =
@@ -41,8 +52,9 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
           : null
 
   const canContinue =
-    !pinConfigured ||
-    (pin.length >= LOCK_PIN_MIN_LENGTH && /^\d+$/.test(pin) && pin === confirmPin)
+    (!pinConfigured
+      ? controller.deviceAuthenticationAvailable
+      : pin.length >= LOCK_PIN_MIN_LENGTH && /^\d+$/.test(pin) && pin === confirmPin)
 
   const handleGenerateCode = async () => {
     setError(null)
@@ -165,7 +177,10 @@ const LockSetupScreen: React.FC<LockSetupScreenProps> = ({ controller, onDone, r
             type="checkbox"
             checked={usePin}
             disabled={!controller.deviceAuthenticationAvailable}
-            onChange={(event) => setUsePin(event.target.checked)}
+            onChange={(event) => {
+              userTouchedPinToggleRef.current = true
+              setUsePin(event.target.checked)
+            }}
             className="h-4 w-4 rounded border-border bg-elevated text-accent"
           />
         </label>

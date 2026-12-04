@@ -74,9 +74,13 @@ adb shell am start -n com.kanegrowth.app/.MainActivity
    times and confirm the visible countdown.
 3. **Backgrounding locks immediately.** Press Home, wait two seconds, and relaunch. The lock screen
    reappears before any balance or transaction is rendered.
-4. **Device-credential fallback.** Remove biometric enrolment (or use a device without it) and
-   relaunch. The lock screen must say “Biometrics aren’t available…” and offer “Unlock with device
-   PIN or pattern”; the app PIN remains available as the final fallback.
+4. **Device-credential fallback.** Remove biometric enrolment (or use a device without it) but keep a
+   device screen lock/PIN/pattern/passcode configured, then relaunch. The lock screen must say
+   “Biometrics aren’t available…” and offer “Unlock with device PIN or pattern” only when that
+   real device credential exists. Tap it, complete the OS credential prompt successfully, and
+   confirm the app returns to the dashboard (not “Locked in the background”). On a device with no
+   screen lock and no biometrics, the lock screen must not offer device authentication and the app
+   PIN (or recovery code) is the only path.
 5. **First run works offline and sign-in is optional.** Enable airplane mode, force-stop, relaunch,
    choose “Continue without an account”, complete lock setup (save the recovery code), and confirm
    the local dashboard renders with no server. Re-enable the network and use “Sign in to sync”; then

@@ -4,6 +4,7 @@ mod android_keystore;
 mod backup;
 mod db;
 mod db_key;
+mod device_credential;
 // The file backend is only selected on Android; it is compiled everywhere so its invariants are
 // unit-tested on Linux. On other platforms it is intentionally unreachable.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -89,6 +90,7 @@ pub fn run() {
             recovery::recovery_restore,
             recovery::recovery_status,
             recovery::recovery_clear,
+            device_credential::device_credential_available,
             analytics_commands::analytics_get_cash_flow_sankey,
             analytics_commands::analytics_get_category_trends,
             analytics_commands::analytics_get_net_worth_projection,
