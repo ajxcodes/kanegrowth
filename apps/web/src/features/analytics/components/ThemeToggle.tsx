@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { FiMoon, FiSun } from 'react-icons/fi'
-import { applyTheme, resolveCurrentTheme, type AppTheme } from '@lib/theme'
+import { applyTheme, resolveCurrentTheme, THEME_CHANGE_EVENT, type AppTheme } from '@lib/theme'
 
 export type { AppTheme }
 
@@ -12,12 +12,21 @@ const ThemeToggle: React.FC<ThemeToggleProps> = ({ onThemeChange }) => {
   const [theme, setTheme] = useState<AppTheme>(resolveCurrentTheme)
 
   useEffect(() => {
-    applyTheme(theme)
-    onThemeChange?.(theme)
-  }, [theme, onThemeChange])
+    const syncTheme = (event: Event) => {
+      const detail = (event as CustomEvent<AppTheme>).detail
+      setTheme(detail === 'light' || detail === 'dark' ? detail : resolveCurrentTheme())
+    }
+
+    window.addEventListener(THEME_CHANGE_EVENT, syncTheme)
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, syncTheme)
+    }
+  }, [])
 
   const toggle = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+    const next: AppTheme = theme === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    onThemeChange?.(next)
   }
 
   return (
