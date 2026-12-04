@@ -73,6 +73,6 @@ fn android_device_credential_available() -> Result<bool, String> {
 fn ios_device_credential_available() -> bool {
     use objc2_local_authentication::{LAContext, LAPolicy};
 
-    let context = LAContext::new();
+    let context = unsafe { LAContext::new() };
     unsafe { context.canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) }.is_ok()
 }
