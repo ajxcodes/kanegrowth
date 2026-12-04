@@ -8,6 +8,8 @@ interface CurrencySelectProps {
     required?: boolean
     disabled?: boolean
     className?: string
+    /** Optional stable test id for control-level e2e/component assertions. */
+    selectTestId?: string
 }
 
 const CurrencySelect: React.FC<CurrencySelectProps> = ({
@@ -17,6 +19,7 @@ const CurrencySelect: React.FC<CurrencySelectProps> = ({
     required,
     disabled,
     className,
+    selectTestId,
 }) => {
     const selectId = useId()
     return (
@@ -32,6 +35,7 @@ const CurrencySelect: React.FC<CurrencySelectProps> = ({
                     onChange={(e) => onChange(e.target.value)}
                     required={required}
                     disabled={disabled}
+                    data-testid={selectTestId}
                     className="w-full bg-transparent outline-none text-fg"
                 >
                     {CURRENCY_OPTIONS.map((option) => (

@@ -491,7 +491,7 @@ const DashboardLayout: React.FC = () => {
                     </div>
 
                     <TransactionTemplatesSettings />
-                    {caps.exchangeRates && <ExchangeRatesSettings />}
+                    <ExchangeRatesSettings />
                     <BackupRestoreSettings />
                     {isAppLockEnabled() && isLocalOnlyMode() && <SecuritySettings />}
                     {isLocalFirstEnabled() && <EncryptedBackupSettings />}

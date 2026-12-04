@@ -9,7 +9,6 @@ import { tableInvalidationBus } from '@lib/tableInvalidationBus'
 import { Repository } from '@platform/db/repositories/Repository'
 import { generateLocalObjectId } from '@platform/db/generateLocalId'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
-import { getLocalUserPrefs } from '@platform/db/localUserPrefs'
 import { convertAmountWithRates } from '@domain/currency'
 import { recomputeLocalAccountBalance } from '@domain/accountBalances'
 import { unwrapApiData } from '@lib/apiHelpers'
@@ -17,6 +16,7 @@ import { getApiErrorMessage } from '@lib/apiError'
 import { buildWorkspaceBodyFields, buildWorkspaceQueryParams } from '@lib/workspaceScope'
 import { DEFAULT_CURRENCY } from '@lib/currencies'
 import { useUser } from '@/app/providers/useUser'
+import { useFxRates } from '@/app/providers/useFxRates'
 import { useWorkspace } from '@/app/providers/useWorkspace'
 import type { ApiResponse } from '@lib/types/api'
 import type { Account, AccountType } from '@features/accounts/types'
@@ -111,8 +111,10 @@ const findCurrentDefault = (accounts: LocalAccountRecord[], excludeId?: string):
  */
 export const useAccountsData = (): UseAccountsDataResult => {
     const { user } = useUser()
+    const { mergedRates } = useFxRates()
     const { activeWorkspaceId } = useWorkspace()
     const localFirst = isLocalFirstEnabled()
+    const preferredCurrency = user?.preferredCurrency ?? DEFAULT_CURRENCY
 
     const fetchAccounts = useCallback(async (): Promise<Account[]> => {
         // Both branches' hooks are always called (rules of hooks), but when local-first is on the
@@ -133,16 +135,14 @@ export const useAccountsData = (): UseAccountsDataResult => {
 
     const localFetcher = useCallback(
         async (db: LocalDb): Promise<Account[]> => {
-            const [rows, prefs] = await Promise.all([accountsRepo.list(db), getLocalUserPrefs(db)])
-            const preferredCurrency = prefs?.preferredCurrency ?? DEFAULT_CURRENCY
-            const exchangeRates = prefs?.exchangeRates ?? {}
+            const rows = await accountsRepo.list(db)
             return rows
                 .filter((account) => !account.isArchived)
                 .filter((account) => (activeWorkspaceId ? account.workspaceId === activeWorkspaceId : !account.workspaceId))
-                .map((account) => toAccountView(account, preferredCurrency, exchangeRates))
+                .map((account) => toAccountView(account, preferredCurrency, mergedRates))
                 .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
         },
-        [activeWorkspaceId]
+        [activeWorkspaceId, preferredCurrency, mergedRates]
     )
 
     const localQuery = useLocalQuery<Account[]>(['accounts', '_prefs'], localFetcher)

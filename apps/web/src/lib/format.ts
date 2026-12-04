@@ -79,20 +79,38 @@ export const formatDisplayDateTime = (date: string | Date, format: DateFormat = 
     return `${formatDisplayDate(value, format)} ${time}`
 }
 
-export const formatCurrency = (amount: number, currency: string = activePreferredCurrency): string =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+export const formatCurrency = (amount: number, currency: string = activePreferredCurrency): string => {
+    try {
+        return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
+    } catch {
+        // A server-provided opaque code must never crash a render (issue #60 keeps the server
+        // field opaque). Unknown codes degrade to "CODE 1,234.50" instead of throwing.
+        return `${currency} ${amount.toFixed(2)}`
+    }
+}
 
 const currencySymbolCache = new Map<string, string>()
 
-/** Short symbol (e.g. "$", "€", "₹") for a currency code, used in compact/abbreviated displays. */
+/**
+ * Short symbol (e.g. "$", "€", "₹") for a currency code, used in compact/abbreviated displays.
+ *
+ * `symbol` (not `narrowSymbol`) keeps currencies that share a narrow glyph distinct on chart
+ * axes: CAD→CA$, CNY→CN¥, AUD→A$, MXN→MX$, SEK/NOK/DKK→their code, etc. `Intl` produces a
+ * unique symbol for every code in the supported set.
+ */
 export const getCurrencySymbol = (currency: string = activePreferredCurrency): string => {
     const cached = currencySymbolCache.get(currency)
     if (cached) return cached
 
-    const symbol =
-        new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
-            .formatToParts(0)
-            .find((part) => part.type === 'currency')?.value ?? currency
+    let symbol: string
+    try {
+        symbol =
+            new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'symbol' })
+                .formatToParts(0)
+                .find((part) => part.type === 'currency')?.value ?? currency
+    } catch {
+        symbol = currency
+    }
 
     currencySymbolCache.set(currency, symbol)
     return symbol

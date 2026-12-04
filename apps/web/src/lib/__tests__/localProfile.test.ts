@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+    createDefaultLocalProfile,
     getOrCreateLocalProfile,
     LOCAL_PROFILE_STORAGE_KEY,
     LOCAL_USER_ID,
@@ -7,6 +8,7 @@ import {
     readLocalProfile,
     toLocalUser,
     toLocalWorkspace,
+    writeLocalProfile,
 } from '../localProfile'
 
 describe('localProfile', () => {
@@ -38,5 +40,12 @@ describe('localProfile', () => {
         expect(workspace.ownerId).toBe(LOCAL_USER_ID)
         expect(workspace.members).toHaveLength(1)
         expect(workspace.members[0]).toMatchObject({ userId: LOCAL_USER_ID, role: 'owner' })
+    })
+
+    it('round-trips a newly added currency code through the local profile', () => {
+        writeLocalProfile({ ...createDefaultLocalProfile(), preferredCurrency: 'PHP' })
+
+        expect(readLocalProfile()?.preferredCurrency).toBe('PHP')
+        expect(toLocalUser(getOrCreateLocalProfile()).preferredCurrency).toBe('PHP')
     })
 })

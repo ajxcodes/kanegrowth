@@ -7,6 +7,7 @@ import { useLocalQuery } from '@platform/db/useLocalQuery'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { Repository } from '@platform/db/repositories/Repository'
 import { useUser } from '@/app/providers/useUser'
+import { useFxRates } from '@/app/providers/useFxRates'
 import { unwrapApiData } from '@lib/apiHelpers'
 import { getApiErrorMessage } from '@lib/apiError'
 import {
@@ -441,11 +442,12 @@ export const useReportsData = (
     savedReportsKey: number
 ): UseReportsDataResult => {
     const { user } = useUser()
+    const { mergedRates } = useFxRates()
     const localFirst = isLocalFirstEnabled()
 
     const timezone = user?.timezone || 'UTC'
     const preferredCurrency = user?.preferredCurrency ?? 'USD'
-    const exchangeRates = user?.exchangeRates ?? {}
+    const exchangeRates = mergedRates
 
     // `useAsyncData` must still be called unconditionally (rules of hooks) even when local-first is
     // on and its result is discarded below - guard the fetcher itself so no real network request

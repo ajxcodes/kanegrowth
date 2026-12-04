@@ -17,6 +17,7 @@ import { DEFAULT_CURRENCY, formatCurrencyLabel } from '@lib/currencies'
 import CurrencySelect from '@ui/inputs/CurrencySelect'
 import { isLocalFirstEnabled } from '@lib/localFirstFlag'
 import { useUser } from '@/app/providers/useUser'
+import { useFxRates } from '@/app/providers/useFxRates'
 import { useWorkspace } from '@/app/providers/useWorkspace'
 import WorkspaceReadOnlyBanner from '@features/workspaces/components/WorkspaceReadOnlyBanner'
 import { useAccountsData } from './hooks/useAccountsData'
@@ -94,6 +95,7 @@ const SelectField: React.FC<SelectFieldProps> = ({
 
 const Accounts = () => {
     const { user } = useUser()
+    const { mergedRates } = useFxRates()
     const { canEdit, isPersonal, activeWorkspace } = useWorkspace()
     const preferredCurrency = user?.preferredCurrency ?? DEFAULT_CURRENCY
     const pageSize = usePageSize()
@@ -328,15 +330,15 @@ const Accounts = () => {
             >
                 {(items) => (
                     <>
-                        {(user?.exchangeRates && Object.keys(user.exchangeRates).length > 0) &&
+                        {Object.keys(mergedRates).length > 0 &&
                             items.every((account) => account.currency === preferredCurrency) && (
                                 <div className="mb-4 flex items-start gap-2 rounded-lg border border-border-subtle bg-bg-secondary px-3 py-2.5 text-xs text-text-muted">
                                     <IoInformationCircleOutline size={16} className="mt-0.5 shrink-0" />
                                     <p>
                                         All of your accounts are already in {formatCurrencyLabel(preferredCurrency)}
-                                        , your default currency, so there&apos;s nothing to convert yet. Your saved
-                                        exchange rates will show up as a converted amount here once you add an
-                                        account in a different currency.
+                                        , your default currency, so there&apos;s nothing to convert yet. Your
+                                        exchange rates — manual or automatic — will show up as a converted amount
+                                        here once you add an account in a different currency.
                                     </p>
                                 </div>
                             )}

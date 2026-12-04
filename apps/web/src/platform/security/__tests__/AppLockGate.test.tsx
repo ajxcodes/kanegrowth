@@ -119,7 +119,8 @@ describe('AppLockGate', () => {
 
     expect(await screen.findByRole('heading', { name: /KaneGrowth is locked/i })).toBeInTheDocument()
     expect(screen.queryByTestId('secret')).not.toBeInTheDocument()
-    expect(mocks.closeDb).toHaveBeenCalled()
+    // The close happens in a post-commit effect, so allow it to flush under a loaded suite.
+    await waitFor(() => expect(mocks.closeDb).toHaveBeenCalled())
   })
 
   it('unlocks with a correct PIN and reopens the database without re-seeding', async () => {
