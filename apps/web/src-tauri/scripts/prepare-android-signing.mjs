@@ -6,7 +6,10 @@
 // `ANDROID_KEYSTORE_BASE64` is absent (fork PRs, local builds) this is a no-op so an unsigned
 // debug/release build still works.
 //
-// Usage: node prepare-android-signing.mjs [--github-output <file>]
+// Usage: node prepare-android-signing.mjs [--github-output <file>] [--require-signing]
+//
+// `--require-signing` makes a tagged release fail closed: without a keystore the build stops and
+// names every missing secret instead of silently producing an uninstallable unsigned APK.
 //
 // Secrets:
 //   ANDROID_KEYSTORE_BASE64     base64 of the .jks upload keystore (required to sign)
@@ -60,9 +63,20 @@ const writeOwnerOnly = (file, contents) => {
     fs.chmodSync(file, 0o600)
 }
 
-export function prepareAndroidSigning({ env, genDir, tempDir }) {
+export function prepareAndroidSigning({ env, genDir, tempDir, required = false }) {
     const base64 = env.ANDROID_KEYSTORE_BASE64
     if (!base64) {
+        if (required) {
+            const missing = [
+                'ANDROID_KEYSTORE_BASE64',
+                'ANDROID_KEYSTORE_PASSWORD',
+                'ANDROID_KEY_ALIAS',
+                'ANDROID_KEY_PASSWORD',
+            ].filter((name) => !String(env[name] ?? '').trim())
+            throw new Error(
+                `tagged release requires a signed Android APK; missing ${missing.join(', ')}`
+            )
+        }
         return { signed: false, storeFile: null, keystorePath: null, propertiesPath: null }
     }
 
@@ -100,11 +114,13 @@ const argValue = (argv, flag) => {
 
 export function main(argv, env) {
     const githubOutput = argValue(argv, '--github-output')
+    const required = argv.includes('--require-signing')
     try {
         const { signed, storeFile } = prepareAndroidSigning({
             env,
             genDir: env.ANDROID_SIGNING_GEN_DIR || path.resolve('src-tauri/gen/android'),
             tempDir: resolveSigningTempDir(env),
+            required,
         })
         if (signed) {
             console.log(`android-signing=configured store=${storeFile}`)

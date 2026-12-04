@@ -33,10 +33,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/mobile.yml'
-    # Issue #50 (AC7): mobile artifacts upload only on a client tag - there is deliberately no
-    # repository-wide `v*` trigger.
-    tags:
-      - 'client-v*'
+    # Issue #58: tag publishing belongs to `release.yml`, which owns the single client GitHub
+    # Release. This workflow keeps building PR/branch artifacts and the manual TestFlight upload.
   workflow_dispatch:
     inputs:
       upload_testflight:

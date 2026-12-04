@@ -25,6 +25,7 @@ const INSTALLERS = [
     'KaneGrowth-1.2.3-1.x86_64.rpm',
     'KaneGrowth_1.2.3_x64-setup.exe',
     'KaneGrowth_1.2.3_x64_en-US.msi',
+    'KaneGrowth_1.2.3_universal.apk',
 ]
 
 const UPDATER_ASSETS = [
@@ -47,6 +48,17 @@ const writeChecksums = () =>
         '--out',
         join(assets, 'SHA256SUMS.txt'),
     ])
+
+const statusPath = () => join(assets, 'SIGNING-STATUS.txt')
+
+/** Rewrite the five-line status and refresh the checksums (the status bytes are checksummed). */
+const setStatus = (text: string) => {
+    writeFileSync(statusPath(), text)
+    expect(writeChecksums().status).toBe(0)
+}
+
+const SIGNED_TAG_STATUS =
+    'macos=signed\nwindows=signed\nupdater=signed\nandroid=signed\nios=adhoc\n'
 
 const verify = (extra: string[] = []) =>
     runNode(verifyScript, [
@@ -72,7 +84,11 @@ beforeEach(() => {
     }
     writeFileSync(
         join(assets, 'SIGNING-STATUS.txt'),
-        'macos=unsigned reason=no certificate\nwindows=unsigned reason=no certificate\nupdater=signed\n'
+        'macos=unsigned reason=no certificate\n' +
+            'windows=unsigned reason=no certificate\n' +
+            'updater=signed\n' +
+            'android=signed\n' +
+            'ios=unavailable reason=IOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD and IOS_MOBILE_PROVISION are not configured\n'
     )
     const latest = runNode(latestJsonScript, [
         '--assets-dir',
@@ -109,6 +125,80 @@ describe('verify-release.mjs', () => {
 
         expect(result.status).toBe(1)
         expect(result.stderr).toContain('.rpm')
+    })
+
+    it('rejects a release missing the AppImage', () => {
+        rmSync(join(assets, 'KaneGrowth_1.2.3_amd64.AppImage'))
+
+        const result = verify()
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('.appimage')
+    })
+
+    it('rejects a signed tag set that is missing the APK', () => {
+        rmSync(join(assets, 'KaneGrowth_1.2.3_universal.apk'))
+
+        const result = verify(['--require-android'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('.apk')
+    })
+
+    it('rejects an ad-hoc IPA claim with no IPA asset', () => {
+        setStatus(SIGNED_TAG_STATUS)
+
+        const result = verify()
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('ios=adhoc')
+    })
+
+    it('rejects a missing IPA when the publish job requires one', () => {
+        const result = verify(['--require-ipa'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('.ipa')
+    })
+
+    it('rejects an attached AAB', () => {
+        writeFileSync(join(assets, 'KaneGrowth_1.2.3.aab'), 'bundle')
+        setStatus(SIGNED_TAG_STATUS)
+
+        const result = verify(['--require-android'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('AAB')
+    })
+
+    it('rejects an IPA asset that the status calls unavailable', () => {
+        writeFileSync(join(assets, 'KaneGrowth_1.2.3_ad-hoc.ipa'), 'ipa')
+
+        const result = verify(['--require-android'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('ios=unavailable')
+    })
+
+    it('rejects a tampered APK checksum', () => {
+        writeFileSync(join(assets, 'KaneGrowth_1.2.3_universal.apk'), 'tampered')
+
+        const result = verify(['--require-android'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('KaneGrowth_1.2.3_universal.apk')
+    })
+
+    it('accepts a signed tag set with an APK, an ad-hoc IPA and both dmg architectures', () => {
+        writeFileSync(join(assets, 'KaneGrowth_1.2.3_ad-hoc.ipa'), 'ipa')
+        setStatus(SIGNED_TAG_STATUS)
+
+        const result = verify(['--require-android', '--require-android-signed', '--require-ipa'])
+
+        expect(result.status).toBe(0)
+        for (const format of ['apk', 'ipa', 'dmg']) {
+            expect(result.stdout.toLowerCase()).toContain(format)
+        }
     })
 
     it('rejects a checksum that does not match the asset bytes', () => {

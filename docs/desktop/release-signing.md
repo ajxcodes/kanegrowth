@@ -1,11 +1,15 @@
 # Release signing
 
-KaneGrowth ships signed desktop installers when the release secrets below are configured. When
-they are absent the release workflow still builds and publishes the installers, but records the
-unsigned state in `SIGNING-STATUS.txt` (see [Unsigned fallback](#unsigned-fallback)).
+KaneGrowth ships signed client artifacts when the release secrets below are configured. A
+`client-v*` tag is **strict**: macOS, Windows and Android signing are mandatory, and a missing
+secret fails the release while it is still a draft (see [Strict tag policy](#strict-tag-policy)).
+A `workflow_dispatch` run may opt into an unsigned internal preview with `allow_unsigned: true`;
+either way `SIGNING-STATUS.txt` records the honest state of every component (see
+[Signing status](#signing-status)).
 
-Signing is performed at build time by Tauri and `apps/web/src-tauri/scripts/sign-windows.ps1`;
-nothing in this repository contains a private key or certificate.
+Signing is performed at build time by Tauri, `apps/web/src-tauri/scripts/sign-windows.ps1` and
+`apps/web/src-tauri/scripts/prepare-android-signing.mjs`; nothing in this repository contains a
+private key or certificate.
 
 ## Required GitHub Actions secrets
 
@@ -21,9 +25,31 @@ nothing in this repository contains a private key or certificate.
 | `WINDOWS_CERTIFICATE_PASSWORD` | Windows | Password for that `.pfx`. |
 | `TAURI_SIGNING_PRIVATE_KEY` | updater | Minisign private key that signs updater artifacts. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | updater | Password for the minisign key (empty when generated without one). |
+| `ANDROID_KEYSTORE_BASE64` | Android | Base64 of the long-lived release/Play upload `.jks`. |
+| `ANDROID_KEYSTORE_PASSWORD` | Android | Keystore password. |
+| `ANDROID_KEY_ALIAS` | Android | Release key alias. |
+| `ANDROID_KEY_PASSWORD` | Android | Key password (defaults to the store password). |
+| `IOS_CERTIFICATE` | iOS | Base64 of the Development/Ad Hoc `.p12`. |
+| `IOS_CERTIFICATE_PASSWORD` | iOS | Password for that `.p12`. |
+| `IOS_MOBILE_PROVISION` | iOS | Base64 of the provisioning profile (must include the device UDIDs for ad-hoc). |
+| `APPLE_API_KEY_ID` | TestFlight | App Store Connect API key id. |
+| `APPLE_API_ISSUER_ID` | TestFlight | App Store Connect issuer id. |
+| `APPLE_API_PRIVATE_KEY` | TestFlight | App Store Connect `.p8` private key contents. |
 
 `WINDOWS_CERTIFICATE_THUMBPRINT` is not a secret: the Windows build job imports the PFX and
 exports the certificate thumbprint to the job environment so `sign-windows.ps1` can select it.
+
+## Strict tag policy
+
+`apps/web/src-tauri/scripts/release-signing-status.mjs` detects all secret groups in `prepare`.
+On a `client-v*` tag it requires all 12 macOS/Windows/Android secrets; if any is missing the job
+fails with `tagged release requires signed macOS, Windows and Android artifacts; missing: <names>`
+and the draft is never published. The updater and iOS secrets are optional and are recorded
+honestly.
+
+A manual dispatch with `allow_unsigned: true` skips that strict check for an internal preview.
+Such a release still runs the full asset verification (with `--require-android` but not
+`--require-android-signed`) and `SIGNING-STATUS.txt` names every unsigned component.
 
 ## Apple: Developer ID and notarization
 
@@ -89,18 +115,47 @@ Rotate both halves together or existing clients will reject every update:
 4. Publish the next release. Clients older than the release containing the new public key cannot
    verify it; document a manual reinstall for that one release.
 
-## Unsigned fallback
+## Android signing
 
-`SIGNING-STATUS.txt` is attached to every release with one line per component:
+The universal release APK is signed with one self-managed, long-lived release key (also the future
+Play upload key). The keystore never enters the repository: `prepare-android-signing.mjs` decodes
+`ANDROID_KEYSTORE_BASE64` into the runner's temp directory (mode `0600`) and writes the git-ignored
+`gen/android/keystore.properties` (mode `0600`). The release job passes `--require-signing`, so a
+tag without the four Android secrets fails before building instead of publishing an uninstallable
+APK. `apksigner verify --print-certs` must pass on the staged APK.
+
+The AAB is built for a future Play upload but is only a workflow artifact; it is never a release
+asset. Changing the key later forces existing sideload users to uninstall and reinstall.
+
+## iOS signing
+
+The `ios-release` job always runs and selects one mode from the secrets:
+
+| Mode | Condition | Result |
+|---|---|---|
+| `testflight` | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION` **and** `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_PRIVATE_KEY` | Build `--export-method app-store-connect`, verify, upload with `xcrun altool`. No IPA is attached. |
+| `adhoc` | The three iOS signing secrets exist without the App Store Connect trio | Build `--export-method ad-hoc`, verify, attach `KaneGrowth_<version>_ad-hoc.ipa` (installable only on devices whose UDIDs are in the profile). |
+| `unavailable` | Any iOS signing secret is missing | Build nothing, attach nothing, record `ios=unavailable` with the missing names. |
+
+TestFlight wins when all six Apple secrets exist: one provisioning profile cannot be both an
+ad-hoc and an App Store profile, so an operator never gets both an attached IPA and an upload from
+one tag. The job never passes `--no-sign`; an unsigned IPA is never published.
+
+## Signing status
+
+`SIGNING-STATUS.txt` is attached to every release with exactly five component lines:
 
 ```
 macos=signed
 windows=unsigned reason=WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD are not configured
 updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled
+android=unsigned reason=ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are not configured
+ios=unavailable reason=IOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD and IOS_MOBILE_PROVISION are not configured
 ```
 
-The smoke checks read this file to decide whether to assert Gatekeeper/notarization or
-Authenticode. An unsigned release is still a real release; it is simply not silently presented as
+`ios=adhoc` and `ios=testflight` are available states and carry no reason. Every `unsigned` or
+`unavailable` value names the missing secret names, and the verifier rejects a value without
+`reason=`. An unsigned preview is still a real release; it is simply not silently presented as
 signed.
 
 ## Verifying a published release

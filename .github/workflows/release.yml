@@ -1,4 +1,10 @@
-name: Desktop Release
+name: Client Release
+
+# Issue #58: ONE client-v* tag publishes ONE GitHub Release with the complete Phase 1 artifact set:
+# the signed universal Android APK, the optional iOS ad-hoc IPA (or a TestFlight upload) and the
+# full desktop matrix (deb, rpm, AppImage, both dmgs, MSI, NSIS). Mobile builds travel through
+# workflow artifacts into `publish`, which is the single checksum/verify/publish authority. The
+# draft is only un-drafted after every declared asset exists and verifies.
 
 on:
   workflow_dispatch:
@@ -7,6 +13,11 @@ on:
         description: 'Client release tag (e.g. client-v0.1.0)'
         required: true
         type: string
+      allow_unsigned:
+        description: 'Publish an internal unsigned preview instead of failing the strict tag policy'
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'client-v*'
@@ -25,11 +36,20 @@ jobs:
   prepare:
     name: Prepare draft release
     runs-on: ubuntu-latest
+    env:
+      # Empty on a tag push, so a tag is strict by default and only an explicit dispatch can opt
+      # into an unsigned internal preview.
+      ALLOW_UNSIGNED: ${{ github.event.inputs.allow_unsigned || 'false' }}
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
+      version: ${{ steps.version.outputs.client }}
+      sequence: ${{ steps.sequence.outputs.sequence }}
       macos_signed: ${{ steps.signing.outputs.macos_signed }}
       windows_signed: ${{ steps.signing.outputs.windows_signed }}
       updater_signed: ${{ steps.signing.outputs.updater_signed }}
+      android_signed: ${{ steps.signing.outputs.android_signed }}
+      ios_mode: ${{ steps.signing.outputs.ios_mode }}
+      strict: ${{ steps.signing.outputs.strict }}
     steps:
       - name: Checkout the release tag
         uses: actions/checkout@v4
@@ -38,6 +58,7 @@ jobs:
           fetch-depth: 0
 
       - name: Validate the tag matches the bundled version
+        id: version
         run: |
           set -euo pipefail
           # Issue #50: the client release version is VERSION.client (the root record), not the
@@ -47,39 +68,10 @@ jobs:
             echo "::error::tag $RELEASE_TAG does not match client version client-v$VERSION"
             exit 1
           fi
+          echo "client=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Detect signing credentials
-        id: signing
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] \
-            && [ -n "$APPLE_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ] \
-            && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-            echo "macos_signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "macos_signed=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "$WINDOWS_CERTIFICATE" ] && [ -n "$WINDOWS_CERTIFICATE_PASSWORD" ]; then
-            echo "windows_signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "windows_signed=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "updater_signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "updater_signed=false" >> "$GITHUB_OUTPUT"
-          fi
-
+      # The draft is created before the signing policy runs, so a strict failure leaves a visible
+      # draft-only release instead of nothing at all.
       - name: Create or reuse the draft release
         id: release
         env:
@@ -96,11 +88,81 @@ jobs:
             gh release create "$RELEASE_TAG" \
               --draft \
               --verify-tag \
-              --title "KaneGrowth $RELEASE_TAG" \
-              --notes "KaneGrowth desktop release $RELEASE_TAG"
+              --title "KaneGrowth client release $RELEASE_TAG" \
+              --notes "KaneGrowth client release $RELEASE_TAG"
           fi
           RELEASE_ID="$(gh release view "$RELEASE_TAG" --json databaseId -q .databaseId)"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+
+      # One detector for all five component states. A strict (tagged) run without the 12 required
+      # macOS/Windows/Android secrets stops here and names every missing variable.
+      - name: Detect signing credentials
+        id: signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          FLAGS=()
+          if [ "$ALLOW_UNSIGNED" = "true" ]; then FLAGS+=(--allow-unsigned); fi
+          node apps/web/src-tauri/scripts/release-signing-status.mjs detect \
+            --github-output "$GITHUB_OUTPUT" "${FLAGS[@]}"
+          node apps/web/src-tauri/scripts/release-signing-status.mjs render \
+            --out "$RUNNER_TEMP/SIGNING-STATUS.txt"
+
+      - name: Upload the signing status
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-signing-status
+          path: ${{ runner.temp }}/SIGNING-STATUS.txt
+          if-no-files-found: error
+
+      - name: Compute the UTC date key
+        id: date
+        run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the same-day Android sequence counter
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: android-build-sequence
+          key: kg-android-build-sequence-${{ steps.date.outputs.day }}
+          restore-keys: |
+            kg-android-build-sequence-
+
+      - name: Allocate the Android build sequence
+        id: sequence
+        run: |
+          set -euo pipefail
+          previous="$(cat android-build-sequence 2>/dev/null || echo 0)"
+          case "$previous" in
+            ''|*[!0-9]*) previous=0 ;;
+          esac
+          sequence=$((previous + 1))
+          if [ "$sequence" -gt 99 ]; then
+            echo "::error::more than 100 Android builds allocated on ${{ steps.date.outputs.day }} (sequence cap 99)"
+            exit 1
+          fi
+          echo "$sequence" > android-build-sequence
+          echo "sequence=$sequence" >> "$GITHUB_OUTPUT"
+          echo "Allocated Android build sequence $sequence for $(date -u +%Y-%m-%d)"
 
   build:
     name: Build ${{ matrix.name }}
@@ -197,10 +259,403 @@ jobs:
           uploadUpdaterSignatures: true
           args: ${{ matrix.args }} ${{ needs.prepare.outputs.updater_signed != 'true' && '--config src-tauri/tauri.unsigned.conf.json' || '' }}
 
+  android:
+    name: Android release APK and AAB
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      # Issue #50: the `yyMMddNN` versionCode sequence allocated by `prepare`.
+      KG_BUILD_SEQUENCE: ${{ needs.prepare.outputs.sequence }}
+      KG_BUILD_COMMIT: ${{ github.sha }}
+      # AC10: a tagged build is a release-channel build, never a `+debug`-stamped one.
+      KG_BUILD_CHANNEL: release
+      CLIENT_VERSION: ${{ needs.prepare.outputs.version }}
+      ANDROID_REQUIRE_SIGNING: ${{ needs.prepare.outputs.strict }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # ubuntu-latest already ships the Android SDK, so this uses that installation directly.
+      # `android-actions/setup-android@v3` must not be used: it installs the `tools` package by
+      # default, and `tools` no longer exists in Google's SDK repository, so the job dies with
+      # `Failed to find package 'tools'` before any of our own steps run.
+      - name: Install the Android SDK/NDK the project pins
+        run: |
+          : "${ANDROID_HOME:=/usr/local/lib/android/sdk}"
+          export ANDROID_HOME
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
+          # The runner ships `cmdline-tools/<version>` (e.g. 16.0), not `latest`, so fall back to
+          # the first sdkmanager found rather than assuming the `latest` symlink exists.
+          # `-print -quit` avoids a pipe: under `-o pipefail` a SIGPIPE from `head` would abort.
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(find "$ANDROID_HOME/cmdline-tools" -mindepth 3 -maxdepth 3 -path '*/bin/sdkmanager' -print -quit 2>/dev/null || true)"
+          fi
+          if [ -z "$SDKMGR" ] || [ ! -x "$SDKMGR" ]; then
+            echo "No sdkmanager found under $ANDROID_HOME/cmdline-tools" >&2
+            exit 1
+          fi
+
+          yes | "$SDKMGR" --licenses > /dev/null || true
+
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"
+
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+            echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973"
+          } >> "$GITHUB_ENV"
+
+      # The runner's SDK is not on PATH by default, so the signature and version checks below
+      # would otherwise fail with `command not found` on ubuntu-latest.
+      - name: Put the Android build-tools on PATH
+        run: echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Install Rust Android targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # `openssl-src` (vendored by SQLCipher) calls `<target>-ar` / `<target>-ranlib`, but the NDK
+      # only ships the `llvm-*` names. Without these prefixed symlinks the Rust step fails with
+      # `aarch64-linux-android-ranlib: not found`. 32-bit ARM needs both prefixes: the linker/`ar`
+      # resolve `armv7a-linux-androideabi-*`, while OpenSSL's `Configure` resolves its legacy
+      # `arm-linux-androideabi-*` names, which the NDK never ships.
+      - name: Expose prefixed NDK binutils for openssl-src
+        run: |
+          NDKBIN="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p "$RUNNER_TEMP/ndk-binutils"
+          for p in aarch64-linux-android armv7a-linux-androideabi arm-linux-androideabi i686-linux-android x86_64-linux-android; do
+            for t in ar ranlib strip nm objcopy; do
+              ln -sf "$NDKBIN/llvm-$t" "$RUNNER_TEMP/ndk-binutils/$p-$t"
+            done
+          done
+          echo "$RUNNER_TEMP/ndk-binutils" >> "$GITHUB_PATH"
+
+      - name: Install frontend dependencies
+        run: npm --prefix apps/web ci
+
+      - name: Provision the upload keystore
+        id: signing
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          ARGS=(--github-output "$GITHUB_OUTPUT")
+          if [ "$ANDROID_REQUIRE_SIGNING" = "true" ]; then
+            ARGS+=(--require-signing)
+          fi
+          node src-tauri/scripts/prepare-android-signing.mjs "${ARGS[@]}"
+
+      - name: Build the Android APK and AAB
+        run: npm --prefix apps/web run tauri:android -- build --ci
+
+      - name: Stage the universal APK and the AAB
+        run: |
+          set -euo pipefail
+          APK="$(find apps/web/src-tauri/gen/android/app/build/outputs/apk -name 'app-universal-release.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            APK="$(find apps/web/src-tauri/gen/android/app/build/outputs/apk -path '*release*' -name '*.apk' -print -quit)"
+          fi
+          test -n "$APK"
+          mkdir -p dist/mobile/android
+          cp "$APK" "dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+          find apps/web/src-tauri/gen/android/app/build/outputs/bundle -name '*.aab' -exec cp {} dist/mobile/android/ \;
+          ls -l dist/mobile/android
+
+      - name: Assert the clean release version
+        run: |
+          set -euo pipefail
+          APK="dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+          NAME="$(aapt dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)"
+          test "$NAME" = "$CLIENT_VERSION"
+          case "$NAME" in *+*) echo "::error::tagged APK carries a debug stamp: $NAME"; exit 1 ;; esac
+
+      - name: Verify the APK signature
+        if: steps.signing.outputs.signed == 'true'
+        run: apksigner verify --print-certs "dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-android-release-apk
+          path: dist/mobile/android/*.apk
+          if-no-files-found: error
+
+      # AC6: the AAB stays a CI artifact for a future Play upload; it is never a release asset.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-android-aab
+          path: dist/mobile/android/*.aab
+          if-no-files-found: error
+
+  ios-release:
+    name: iOS release IPA
+    needs: [prepare]
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      COCOAPODS_DISABLE_STATS: 'true'
+      IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+      APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+      KG_BUILD_CHANNEL: release
+      CLIENT_VERSION: ${{ needs.prepare.outputs.version }}
+      IOS_MODE: ${{ needs.prepare.outputs.ios_mode }}
+    steps:
+      # The job always runs: a skipped `needs` job would skip `publish`. In `unavailable` mode every
+      # expensive step is guarded off, so the job succeeds with no IPA and no upload.
+      - name: Checkout the release tag
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Select Xcode 27.2
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+
+      # Both iOS targets are installed before `init`, which resolves them through `cargo metadata`.
+      - uses: dtolnay/rust-toolchain@stable
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        with:
+          key: ios-release
+
+      - name: Install frontend dependencies
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: npm --prefix apps/web ci
+
+      - name: Assert the bundle identifier is valid for Xcode
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: |
+          # shellcheck disable=SC2016 # the JS template literal is intentionally inside single quotes
+          node -e '
+          const fs = require("node:fs")
+          const { identifier } = JSON.parse(fs.readFileSync("apps/web/src-tauri/tauri.conf.json", "utf8"))
+          if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(identifier)) {
+            console.error(`apps/web/src-tauri/tauri.conf.json identifier "${identifier}" is not a valid Xcode bundle identifier`)
+            process.exit(1)
+          }
+          '
+
+      - name: Generate the iOS project
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: |
+          for attempt in 1 2 3; do
+            if npm --prefix apps/web run tauri:ios -- init --ci; then
+              exit 0
+            fi
+            echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
+            sleep "$((attempt * 15))"
+          done
+          echo "tauri ios init failed after 3 attempts" >&2
+          exit 1
+
+      - name: Import the signing certificate and provisioning profile
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/kanegrowth-signing.keychain-db"
+          security create-keychain -p "" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "" "$KEYCHAIN"
+          echo "$IOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/ios.p12"
+          security import "$RUNNER_TEMP/ios.p12" -k "$KEYCHAIN" -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "" "$KEYCHAIN"
+          existing_keychains=()
+          while read -r existing; do
+            if [ -n "$existing" ]; then
+              existing_keychains+=("$existing")
+            fi
+          done < <(security list-keychains -d user | tr -d '"')
+          security list-keychains -d user -s "$KEYCHAIN" "${existing_keychains[@]}"
+          security default-keychain -d user -s "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$IOS_MOBILE_PROVISION" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/kanegrowth.mobileprovision"
+          echo "APPLE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      # `altool` discovers the App Store Connect API key at
+      # `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8`; a secret only in the environment is
+      # never read by `xcrun altool`.
+      - name: Install the App Store Connect API key
+        if: needs.prepare.outputs.ios_mode == 'testflight'
+        run: |
+          set -euo pipefail
+          API_KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$API_KEY_DIR"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$API_KEY_DIR/AuthKey_${APPLE_API_KEY_ID}.p8"
+          chmod 0600 "$API_KEY_DIR/AuthKey_${APPLE_API_KEY_ID}.p8"
+
+      - name: Build the ad-hoc IPA
+        if: needs.prepare.outputs.ios_mode == 'adhoc'
+        run: npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method ad-hoc --ci
+
+      - name: Build the App Store IPA
+        if: needs.prepare.outputs.ios_mode == 'testflight'
+        run: npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+
+      # An IPA is only ever accepted signed: verify the signature and the clean release version
+      # before any upload or attachment.
+      - name: Verify the signed IPA
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+        run: |
+          set -euo pipefail
+          IPA="$(find apps/web/src-tauri/gen/apple/build -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa"
+          unzip -q "$IPA" -d "$RUNNER_TEMP/ipa"
+          APP="$(find "$RUNNER_TEMP/ipa/Payload" -maxdepth 1 -name '*.app' -type d -print -quit)"
+          test -n "$APP"
+          NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
+          test "$NAME" = "$CLIENT_VERSION"
+          case "$NAME" in *+*) echo "::error::tagged IPA carries a debug stamp: $NAME"; exit 1 ;; esac
+          codesign --verify --deep --strict "$APP"
+
+      - name: Upload to TestFlight
+        if: needs.prepare.outputs.ios_mode == 'testflight'
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$(find apps/web/src-tauri/gen/apple/build -name '*.ipa' -print -quit)" \
+            --apiKey "$APPLE_API_KEY_ID" \
+            --apiIssuer "$APPLE_API_ISSUER_ID"
+
+      - name: Stage the ad-hoc IPA
+        if: needs.prepare.outputs.ios_mode == 'adhoc'
+        run: |
+          set -euo pipefail
+          IPA="$(find apps/web/src-tauri/gen/apple/build -name '*.ipa' -print -quit)"
+          test -n "$IPA"
+          mkdir -p dist/mobile/ios
+          cp "$IPA" "dist/mobile/ios/KaneGrowth_${CLIENT_VERSION}_ad-hoc.ipa"
+          ls -l dist/mobile/ios
+
+      # Only an ad-hoc IPA is a release asset. A TestFlight build is uploaded, not attached; an
+      # unavailable iOS toolchain attaches nothing.
+      - uses: actions/upload-artifact@v4
+        if: needs.prepare.outputs.ios_mode == 'adhoc'
+        with:
+          name: kanegrowth-ios-adhoc-ipa
+          path: dist/mobile/ios/*.ipa
+          if-no-files-found: error
+
+  smoke-android:
+    name: Android install-over smoke check
+    needs: [prepare, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_SIGNED: ${{ needs.prepare.outputs.android_signed }}
+      CLIENT_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Download the release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: kanegrowth-android-release-apk
+          path: ${{ runner.temp }}/mobile/android
+
+      # The first signed release has no previous APK; the job records that honestly and installs the
+      # current APK, establishing the key every later release's install-over check compares against.
+      - name: Download the previous published APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(gh release list --exclude-drafts --limit 20 --json tagName \
+            -q '[.[] | select(.tagName | startswith("client-v")) | select(.tagName != "'"$RELEASE_TAG"'")][0].tagName // ""')"
+          mkdir -p "$RUNNER_TEMP/mobile/previous"
+          if [ -n "$PREV_TAG" ]; then
+            gh release download "$PREV_TAG" --pattern '*.apk' --dir "$RUNNER_TEMP/mobile/previous" || true
+          fi
+
+      - name: Verify the signer and install over the previous build
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: |
+            set -euo pipefail
+            export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+            export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort | tail -1):$PATH"
+            if [ "$ANDROID_SIGNED" != "true" ]; then
+              echo "unsigned preview: the APK is not signed, install-over comparison skipped"
+              exit 0
+            fi
+            CURRENT="$(find "$RUNNER_TEMP/mobile/android" -name '*.apk' -print -quit)"
+            test -n "$CURRENT"
+            CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+            test -n "$CURRENT_SIGNER"
+            PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit || true)"
+            if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
+              PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+              if [ -n "$PREVIOUS_SIGNER" ]; then
+                test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"
+                adb install "$PREVIOUS"
+              else
+                echo "install-over baseline unavailable: the previous APK has no verifiable signer"
+              fi
+            else
+              echo "install-over baseline unavailable: no signed previous client APK"
+            fi
+            adb install -r "$CURRENT"
+            adb shell dumpsys package com.kanegrowth.app | grep -q "versionName=$CLIENT_VERSION"
+
   publish:
     name: Publish verified release
-    needs: [prepare, build]
+    needs: [prepare, build, android, ios-release, smoke-android]
     runs-on: ubuntu-latest
+    env:
+      STRICT: ${{ needs.prepare.outputs.strict }}
+      IOS_MODE: ${{ needs.prepare.outputs.ios_mode }}
+      UPDATER_SIGNED: ${{ needs.prepare.outputs.updater_signed }}
     steps:
       - name: Checkout the release tag
         uses: actions/checkout@v4
@@ -212,7 +667,27 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download the draft release assets
+      - name: Download the release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: kanegrowth-android-release-apk
+          path: ${{ runner.temp }}/mobile/android
+
+      - name: Download the ad-hoc IPA
+        if: needs.prepare.outputs.ios_mode == 'adhoc'
+        uses: actions/download-artifact@v4
+        with:
+          name: kanegrowth-ios-adhoc-ipa
+          path: ${{ runner.temp }}/mobile/ios
+
+      # Rendered once in `prepare`; `publish` never needs the signing secrets again.
+      - name: Download the signing status
+        uses: actions/download-artifact@v4
+        with:
+          name: kanegrowth-signing-status
+          path: ${{ runner.temp }}/manifests
+
+      - name: Stage the complete release asset set
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -220,31 +695,14 @@ jobs:
           ASSETS="$RUNNER_TEMP/release-assets"
           mkdir -p "$ASSETS"
           gh release download "$RELEASE_TAG" --dir "$ASSETS"
+          # A re-run can leave a previous APK/IPA and the generated manifests on the draft.
           rm -f "$ASSETS/SHA256SUMS.txt" "$ASSETS/latest.json" "$ASSETS/SIGNING-STATUS.txt"
-
-      - name: Write SIGNING-STATUS.txt
-        env:
-          MACOS_SIGNED: ${{ needs.prepare.outputs.macos_signed }}
-          WINDOWS_SIGNED: ${{ needs.prepare.outputs.windows_signed }}
-          UPDATER_SIGNED: ${{ needs.prepare.outputs.updater_signed }}
-        run: |
-          set -euo pipefail
-          STATUS="$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt"
-          if [ "$MACOS_SIGNED" = "true" ]; then
-            echo "macos=signed" >> "$STATUS"
-          else
-            echo "macos=unsigned reason=APPLE_CERTIFICATE, APPLE_SIGNING_IDENTITY and notarization secrets are not configured" >> "$STATUS"
+          rm -f "$ASSETS"/*.apk "$ASSETS"/*.ipa
+          cp "$RUNNER_TEMP"/mobile/android/*.apk "$ASSETS"/
+          if [ -d "$RUNNER_TEMP/mobile/ios" ]; then
+            cp "$RUNNER_TEMP"/mobile/ios/*.ipa "$ASSETS"/ 2>/dev/null || true
           fi
-          if [ "$WINDOWS_SIGNED" = "true" ]; then
-            echo "windows=signed" >> "$STATUS"
-          else
-            echo "windows=unsigned reason=WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD are not configured" >> "$STATUS"
-          fi
-          if [ "$UPDATER_SIGNED" = "true" ]; then
-            echo "updater=signed" >> "$STATUS"
-          else
-            echo "updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled" >> "$STATUS"
-          fi
+          cp "$RUNNER_TEMP/manifests/SIGNING-STATUS.txt" "$ASSETS/SIGNING-STATUS.txt"
 
       - name: Build latest.json
         if: needs.prepare.outputs.updater_signed == 'true'
@@ -263,37 +721,43 @@ jobs:
             --from-dir "$RUNNER_TEMP/release-assets" \
             --out "$RUNNER_TEMP/release-assets/SHA256SUMS.txt"
 
-      - name: Verify release assets
+      - name: Verify the complete release
         run: |
           set -euo pipefail
-          if [ "${{ needs.prepare.outputs.updater_signed }}" = "true" ]; then
-            node apps/web/src-tauri/scripts/verify-release.mjs \
-              --assets-dir "$RUNNER_TEMP/release-assets" \
-              --tag "$RELEASE_TAG" \
-              --latest "$RUNNER_TEMP/release-assets/latest.json" \
-              --checksums "$RUNNER_TEMP/release-assets/SHA256SUMS.txt" \
-              --status "$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt" \
-              --expect-updaters
-          else
-            node apps/web/src-tauri/scripts/verify-release.mjs \
-              --assets-dir "$RUNNER_TEMP/release-assets" \
-              --tag "$RELEASE_TAG" \
-              --checksums "$RUNNER_TEMP/release-assets/SHA256SUMS.txt" \
-              --status "$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt"
+          ASSETS="$RUNNER_TEMP/release-assets"
+          ARGS=()
+          ARGS+=(--require-android)
+          if [ "$STRICT" = "true" ]; then ARGS+=(--require-android-signed); fi
+          if [ "$IOS_MODE" = "adhoc" ]; then ARGS+=(--require-ipa); fi
+          if [ "$UPDATER_SIGNED" = "true" ]; then
+            ARGS+=(--latest "$ASSETS/latest.json" --expect-updaters)
           fi
+          node apps/web/src-tauri/scripts/verify-release.mjs \
+            --assets-dir "$ASSETS" \
+            --tag "$RELEASE_TAG" \
+            --checksums "$ASSETS/SHA256SUMS.txt" \
+            --status "$ASSETS/SIGNING-STATUS.txt" \
+            "${ARGS[@]}"
 
-      - name: Upload the generated manifests
+      - name: Upload the mobile assets and manifests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           ASSETS="$RUNNER_TEMP/release-assets"
           FILES=("$ASSETS/SHA256SUMS.txt" "$ASSETS/SIGNING-STATUS.txt")
+          for apk in "$ASSETS"/*.apk; do
+            if [ -e "$apk" ]; then FILES+=("$apk"); fi
+          done
+          for ipa in "$ASSETS"/*.ipa; do
+            if [ -e "$ipa" ]; then FILES+=("$ipa"); fi
+          done
           if [ -f "$ASSETS/latest.json" ]; then
             FILES+=("$ASSETS/latest.json")
           fi
           gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber
 
+      # The last mutating step: only a fully verified asset set goes live.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

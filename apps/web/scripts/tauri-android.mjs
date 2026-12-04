@@ -18,6 +18,7 @@ import {
     createClientBuildMetadata,
     nextAndroidVersionCode,
     readVersionRecord,
+    resolveBuildChannel,
 } from './version.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -46,7 +47,16 @@ const resolveBuildTime = () => {
 const args = process.argv.slice(2)
 const isDev = args[0] === 'dev'
 const isDebug = !isDev && args.includes('--debug')
-const channel = isDev ? 'dev' : isDebug ? 'debug' : 'release'
+let channel
+try {
+    channel = resolveBuildChannel({
+        envChannel: process.env.KG_BUILD_CHANNEL,
+        isDev,
+        isDebug,
+    })
+} catch (error) {
+    fail(error.message)
+}
 
 const record = readVersionRecord()
 let commit = process.env.KG_BUILD_COMMIT || process.env.GITHUB_SHA || ''

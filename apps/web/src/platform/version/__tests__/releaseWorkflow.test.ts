@@ -176,13 +176,12 @@ describe('repository-wide auto tags and server latest GitHub releases stay remov
         expect(ciWorkflow).not.toContain('gh release')
     })
 
-    it('client workflows trigger only on client-v* tags', () => {
+    it('only release.yml triggers on client-v tags', () => {
         const releaseTags = releaseWorkflow.match(/push:\s*\n\s*tags:\s*\n\s+- '([^']+)'/)?.[1]
         expect(releaseTags).toBe('client-v*')
         expect(releaseWorkflow).not.toMatch(/tags:\s*\n\s+- 'v\*'/)
-        const mobileTags = mobileWorkflow.match(/\n\s+tags:\s*\n\s+- '([^']+)'/)?.[1]
-        expect(mobileTags).toBe('client-v*')
-        expect(mobileWorkflow).not.toMatch(/tags:\s*\n\s+- 'v\*'/)
+        // Issue #58: the tag publishes one Release; mobile.yml is the PR/branch artifact path.
+        expect(mobileWorkflow).not.toMatch(/\n\s+tags:/)
     })
 
     it('release.yml validates the tag against VERSION.client', () => {
