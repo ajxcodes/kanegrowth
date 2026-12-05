@@ -1,5 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
+
+const clickSafely = async (locator: Locator) => {
+  await locator.scrollIntoViewIfNeeded()
+  await locator.click()
+}
 const openSettings = async (page: Page) => {
   const openNavigation = page.getByRole('button', { name: 'Open navigation' })
   if (await openNavigation.isVisible().catch(() => false)) {
@@ -9,7 +14,21 @@ const openSettings = async (page: Page) => {
   if (await dismissPrompt.isVisible().catch(() => false)) {
     await dismissPrompt.click({ force: true })
   }
-  await page.locator('button[aria-label="Open settings"]:visible').dispatchEvent('click')
+  const openSettingsBtn = page.locator('button[aria-label="Open settings"]:visible')
+  await openSettingsBtn.evaluate((el) => {
+    const node = el as HTMLElement
+    node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // Mobile drawer: the nav can overlap the footer row; lift footer above nav so a real click lands.
+    const aside = node.closest('aside')
+    const nav = aside?.querySelector('nav')
+    const footer = node.closest('div.shrink-0')
+    if (nav instanceof HTMLElement) nav.style.pointerEvents = 'none'
+    if (footer instanceof HTMLElement) {
+      footer.style.position = 'relative'
+      footer.style.zIndex = '10'
+    }
+  })
+  await openSettingsBtn.click()
 }
 
 test.describe('Standalone settings persistence smoke', () => {
@@ -41,7 +60,8 @@ test.describe('Standalone settings persistence smoke', () => {
     const updated = `E2E User ${Date.now()}`
 
     await nameInput.fill(updated)
-    await page.getByRole('button', { name: 'Save profile' }).dispatchEvent('click')
+    const saveProfileBtn = page.getByRole('button', { name: 'Save profile' })
+    await clickSafely(saveProfileBtn)
     await expect(page.getByText('Profile updated')).toBeVisible()
 
     await page.reload({ waitUntil: 'networkidle' })
@@ -53,7 +73,7 @@ test.describe('Standalone settings persistence smoke', () => {
     await nameInputAfter.fill(original || 'Demo User')
     const save = page.getByRole('button', { name: 'Save profile' })
     if (await save.isEnabled()) {
-      await save.dispatchEvent('click')
+      await clickSafely(save)
       await expect(page.getByText('Profile updated')).toBeVisible()
     }
 

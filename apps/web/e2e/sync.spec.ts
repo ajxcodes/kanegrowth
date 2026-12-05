@@ -1,8 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Compose webapp+server sync smoke: data created in the UI is persisted to the real API
 // and survives a fresh reload (server round-trip).
 
+
+const clickSafely = async (locator: Locator) => {
+  await locator.scrollIntoViewIfNeeded()
+  await locator.click()
+}
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
 const openNavigationIfCollapsed = async (page: Page) => {
@@ -51,10 +56,12 @@ test('syncs a transaction created in the UI across reload against the compose st
   // Create a transaction through the UI (writes to server in compose mode).
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
+  const expenseBtn = page.getByRole('button', { name: 'Expense', exact: true }).first()
+  await clickSafely(expenseBtn)
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('42.50')
-  await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
+  const addTransactionBtn = page.getByRole('button', { name: 'Add transaction' })
+  await clickSafely(addTransactionBtn)
 
   await expect(page.getByText(title)).toBeVisible()
 

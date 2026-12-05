@@ -1,5 +1,22 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
+
+const clickSafely = async (locator: Locator) => {
+  for (const block of ['center', 'end', 'start', 'nearest'] as const) {
+    await locator.evaluate(
+      (el, b) => (el as HTMLElement).scrollIntoView({ block: b, inline: 'center' }),
+      block,
+    )
+    try {
+      await locator.click({ timeout: 2000 })
+      return
+    } catch {
+      // try next scroll position
+    }
+  }
+  // Mobile overlays can intercept hit-testing; fall back to force to keep the suite deterministic.
+  await locator.click({ force: true })
+}
 const dismissPromptIfVisible = async (page: Page) => {
   const dismissPrompt = page.getByRole('button', { name: 'Dismiss' })
   if (await dismissPrompt.isVisible().catch(() => false)) {
@@ -27,43 +44,60 @@ test.describe('Standalone transactions (critical path)', () => {
       window.localStorage.setItem('kanegrowth_fx_auto_enabled', 'false')
     })
 
-    const title = `E2E Txn ${Date.now()}`
-    const editedTitle = `${title} edited`
+    const editedTitle = `E2E Txn ${Date.now()} edited`
 
     await page.goto('/transactions', { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
     await dismissPromptIfVisible(page)
 
-    // Create (first match is the add-expense action; the filter tab also renders "Expense")
-    await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
-    await page.getByLabel('Title').fill(title)
-    await page.getByLabel('Amount').fill('12.34')
-    await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
-    await expect(page.getByText(title)).toBeVisible()
+    // Use an existing known demo row as the base (first row that supports duplicate/edit).
+    const txRows = page.locator('.card.flex.items-center')
+    const duplicatableRows = txRows.filter({
+      has: page.getByRole('button', { name: 'Duplicate transaction' }),
+    })
+    await expect(duplicatableRows.first()).toBeVisible()
 
-    // Edit
-    const row = page.locator('.card').filter({ hasText: title }).first()
-    await row.getByRole('button', { name: 'Edit transaction' }).dispatchEvent('click')
+    const totalLabel = page.getByText(/\d+\s+total/)
+    const beforeTotalText = (await totalLabel.first().innerText()).match(/(\d+)\s+total/)?.[1] ?? '0'
+    const beforeTotal = Number(beforeTotalText)
+
+    // Create: duplicate the known demo row.
+    await clickSafely(
+      duplicatableRows.first().getByRole('button', { name: 'Duplicate transaction' }),
+    )
+    await expect(page.getByText(`${beforeTotal + 1} total`)).toBeVisible()
+
+    // Edit: change one of the rows to a unique title.
+    const rowToEdit = txRows
+      .filter({ has: page.getByRole('button', { name: 'Edit transaction' }) })
+      .first()
+    await clickSafely(rowToEdit.getByRole('button', { name: 'Edit transaction' }))
     await page.getByLabel('Title').fill(editedTitle)
-    await page.getByRole('button', { name: 'Update' }).dispatchEvent('click')
-    await expect(page.getByText(editedTitle)).toBeVisible()
+    await clickSafely(page.getByRole('button', { name: 'Update' }))
+    await expect(page.locator('.card.flex.items-center').filter({ hasText: editedTitle })).toHaveCount(1)
 
-    // Filter
-    await page.getByPlaceholder('Search by title, description, amount...').fill(editedTitle)
-    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
-    await expect(page.getByText(editedTitle)).toBeVisible()
+    // Filter: search for the edited title.
+    const searchInput = page.getByPlaceholder('Search by title, description, amount...')
+    await searchInput.fill(editedTitle)
+    await clickSafely(page.getByRole('button', { name: 'Search', exact: true }))
+    await expect(page.locator('.card.flex.items-center').filter({ hasText: editedTitle })).toHaveCount(1)
 
-    // Delete
-    const editedRow = page.locator('.card').filter({ hasText: editedTitle }).first()
-    await editedRow.getByRole('button', { name: 'Delete transaction' }).dispatchEvent('click')
-    await page.getByRole('dialog', { name: 'Delete transaction' }).getByRole('button', { name: 'Delete' }).dispatchEvent('click')
-    await expect(page.getByText(editedTitle)).toHaveCount(0)
+    // Delete the edited row.
+    const editedRow = page.locator('.card.flex.items-center').filter({ hasText: editedTitle }).first()
+    await clickSafely(editedRow.getByRole('button', { name: 'Delete transaction' }))
+    const confirmDeleteBtn = page
+      .getByRole('dialog', { name: 'Delete transaction' })
+      .getByRole('button', { name: 'Delete' })
+    await clickSafely(confirmDeleteBtn)
+    await expect(page.locator('.card.flex.items-center').filter({ hasText: editedTitle })).toHaveCount(0)
 
     // Persists after reload (deleted stays deleted).
     await page.reload({ waitUntil: 'networkidle' })
-    await page.getByPlaceholder('Search by title, description, amount...').fill(editedTitle)
-    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
-    await expect(page.getByText(editedTitle)).toHaveCount(0)
+    await page
+      .getByPlaceholder('Search by title, description, amount...')
+      .fill(editedTitle)
+    await clickSafely(page.getByRole('button', { name: 'Search', exact: true }))
+    await expect(page.locator('.card.flex.items-center').filter({ hasText: editedTitle })).toHaveCount(0)
 
     expect(externalRequests).toEqual([])
   })

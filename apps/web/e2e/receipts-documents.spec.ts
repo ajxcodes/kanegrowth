@@ -1,9 +1,14 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Compose webapp+server receipts/documents coverage (issue #68, AC3/TR-10):
 // upload/attach a receipt to a transaction through the UI, verify it is visible,
 // delete (detach) it, and assert the final API/UI state.
 
+
+const clickSafely = async (locator: Locator) => {
+  await locator.scrollIntoViewIfNeeded()
+  await locator.click()
+}
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
 const openNavigationIfCollapsed = async (page: Page) => {
@@ -60,14 +65,17 @@ test('uploads attaches and deletes a receipt against the compose stack', async (
   // Create a transaction through the UI so we have a real server-backed record to attach to.
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
+  const expenseBtn = page.getByRole('button', { name: 'Expense', exact: true }).first()
+  await clickSafely(expenseBtn)
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('19.99')
-  await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
+  const addTransactionBtn = page.getByRole('button', { name: 'Add transaction' })
+  await clickSafely(addTransactionBtn)
   await expect(page.getByText(title)).toBeVisible()
 
   // Open the edit modal for the freshly created transaction (only transaction for this user).
-  await page.getByRole('button', { name: 'Edit transaction' }).first().dispatchEvent('click')
+  const editBtn = page.getByRole('button', { name: 'Edit transaction' }).first()
+  await clickSafely(editBtn)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('Receipts')).toBeVisible()
@@ -97,7 +105,8 @@ test('uploads attaches and deletes a receipt against the compose stack', async (
   expect(receiptId).toBeTruthy()
 
   // Delete (detach) the receipt through the UI.
-  await dialog.getByRole('button', { name: 'Remove receipt' }).dispatchEvent('click')
+  const removeReceiptBtn = dialog.getByRole('button', { name: 'Remove receipt' })
+  await clickSafely(removeReceiptBtn)
   await expect(dialog.getByText(filename)).toHaveCount(0, { timeout: 15_000 })
 
   // Final API state: the transaction no longer has the receipt attached.
