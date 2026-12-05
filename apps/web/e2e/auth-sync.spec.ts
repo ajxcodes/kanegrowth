@@ -61,6 +61,7 @@ test('registers logs in refreshes session and logs out against the compose stack
 
   // Logout returns to an unauthenticated route.
   await openNavigationIfCollapsed(page)
+  await page.getByRole('button', { name: 'Open settings' }).click()
   await page.getByRole('button', { name: 'Logout', exact: true }).click()
   await expect(page).toHaveURL(/\/(login)?$/)
 })

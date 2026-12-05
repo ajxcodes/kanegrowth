@@ -51,12 +51,14 @@ projects against the real compose stack (`PLAYWRIGHT_BASE_URL=http://localhost:8
 
 - `apps/web/e2e/auth-sync.spec.ts` — register/login/session restore via reload/logout
 - `apps/web/e2e/notifications.spec.ts` — notification center + preferences
+- `apps/web/e2e/offline-grant.spec.ts` — deterministic offline-grant issuance on register/login (test keypair fixture)
+- `apps/web/e2e/receipts-documents.spec.ts` — receipt upload/attach/delete against the real API
 - `apps/web/e2e/sync.spec.ts` — authenticated sync flow against the real API
 - `apps/web/e2e/version.spec.ts` — About + `/version` match the built VERSION pair
 - `apps/web/e2e/workspaces.spec.ts` — create/switch workspace, selection survives reload
 
-Additional compose specs may be added for receipts/documents and offline-grant flows as the stack
-exposes deterministic fixtures; the matrix documents the required flow coverage.
+The required list is matrix/guard-driven (`apps/web/src/platform/ci/__tests__/e2eWorkflow.test.ts`):
+adding a compose spec means updating the matrix and the guard.
 
 ## API integration suites (Rust)
 

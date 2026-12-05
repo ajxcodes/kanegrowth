@@ -1,9 +1,16 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 // Targets the `docker compose up` stack (as the CI compose job does): the ntfy service must
 // accept the publish, the API must persist the row, and the SPA is served from the same origin.
 
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+
+const openNavigationIfCollapsed = async (page: Page) => {
+  const openNavigation = page.getByRole('button', { name: 'Open navigation' })
+  if (await openNavigation.isVisible().catch(() => false)) {
+    await openNavigation.click()
+  }
+}
 
 test('notification center reads and dismisses persisted notifications and preferences survive a reload', async ({
   page,
@@ -95,6 +102,7 @@ test('notification center reads and dismisses persisted notifications and prefer
   await expect(page.getByText(title)).toHaveCount(0)
 
   // Preferences persist through the dedicated endpoint and survive a reload.
+  await openNavigationIfCollapsed(page)
   await page.getByRole('button', { name: 'Open settings' }).click()
   const toggle = page.getByTestId('bill-reminders-toggle')
   await expect(toggle).toBeChecked()
@@ -114,6 +122,7 @@ test('notification center reads and dismisses persisted notifications and prefer
   await page.getByRole('button', { name: 'Close' }).click()
   await page.reload()
   await expect(page.getByTestId('notification-center-bell')).toBeVisible()
+  await openNavigationIfCollapsed(page)
   await page.getByRole('button', { name: 'Open settings' }).click()
   await expect(page.getByTestId('bill-reminders-toggle')).not.toBeChecked()
 

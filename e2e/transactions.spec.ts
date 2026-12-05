@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 const dismissPromptIfVisible = async (page: Page) => {
   const dismissPrompt = page.getByRole('button', { name: 'Dismiss' })
   if (await dismissPrompt.isVisible().catch(() => false)) {
-    await dismissPrompt.click()
+    await dismissPrompt.click({ force: true })
   }
 }
 
@@ -34,8 +34,8 @@ test.describe('Standalone transactions (critical path)', () => {
     await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
     await dismissPromptIfVisible(page)
 
-    // Create
-    await page.getByRole('button', { name: 'Expense' }).click()
+    // Create (first match is the add-expense action; the filter tab also renders "Expense")
+    await page.getByRole('button', { name: 'Expense', exact: true }).first().click()
     await page.getByLabel('Title').fill(title)
     await page.getByLabel('Amount').fill('12.34')
     await page.getByRole('button', { name: 'Add transaction' }).click()

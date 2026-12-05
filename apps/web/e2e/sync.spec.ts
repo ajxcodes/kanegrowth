@@ -15,7 +15,7 @@ const openNavigationIfCollapsed = async (page: Page) => {
 const dismissPromptIfVisible = async (page: Page) => {
   const dismissPrompt = page.getByRole('button', { name: 'Dismiss' })
   if (await dismissPrompt.isVisible().catch(() => false)) {
-    await dismissPrompt.click()
+    await dismissPrompt.click({ force: true })
   }
 }
 
@@ -51,7 +51,7 @@ test('syncs a transaction created in the UI across reload against the compose st
   // Create a transaction through the UI (writes to server in compose mode).
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense' }).click()
+  await page.getByRole('button', { name: 'Expense', exact: true }).first().click()
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('42.50')
   await page.getByRole('button', { name: 'Add transaction' }).click()

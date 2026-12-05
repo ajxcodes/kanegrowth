@@ -16,7 +16,7 @@ const openNavigationIfCollapsed = async (page: Page) => {
 const dismissPromptIfVisible = async (page: Page) => {
   const dismissPrompt = page.getByRole('button', { name: 'Dismiss' })
   if (await dismissPrompt.isVisible().catch(() => false)) {
-    await dismissPrompt.click()
+    await dismissPrompt.click({ force: true })
   }
 }
 
@@ -60,7 +60,7 @@ test('uploads attaches and deletes a receipt against the compose stack', async (
   // Create a transaction through the UI so we have a real server-backed record to attach to.
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense' }).click()
+  await page.getByRole('button', { name: 'Expense', exact: true }).first().click()
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('19.99')
   await page.getByRole('button', { name: 'Add transaction' }).click()

@@ -2,12 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 
 const openSettings = async (page: Page) => {
   const openNavigation = page.getByRole('button', { name: 'Open navigation' })
-  if (await openNavigation.isVisible()) {
+  if (await openNavigation.isVisible().catch(() => false)) {
     await openNavigation.click()
   }
   const dismissPrompt = page.getByRole('button', { name: 'Dismiss' })
   if (await dismissPrompt.isVisible().catch(() => false)) {
-    await dismissPrompt.click()
+    await dismissPrompt.click({ force: true })
   }
   await page.locator('button[aria-label="Open settings"]:visible').dispatchEvent('click')
 }
