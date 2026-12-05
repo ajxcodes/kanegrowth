@@ -5,13 +5,59 @@
 # not: both sides are always built here, even when only one component is being released.
 set -euo pipefail
 
+engine=""
+
+resolve_container_engine() {
+    local requested="${CONTAINER_ENGINE:-}"
+    if [ -n "$requested" ]; then
+        if ! command -v "$requested" >/dev/null 2>&1; then
+            echo "No usable container engine found. CONTAINER_ENGINE='$requested' is not available on PATH. Set CONTAINER_ENGINE=docker|podman to a usable engine." >&2
+            return 1
+        fi
+        if ! "$requested" compose version >/dev/null 2>&1; then
+            echo "No usable container engine found. CONTAINER_ENGINE='$requested' does not support 'compose version'. Set CONTAINER_ENGINE=docker|podman to a usable engine." >&2
+            return 1
+        fi
+        engine="$requested"
+        return 0
+    fi
+
+    if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+        engine="docker"
+        return 0
+    fi
+
+    if command -v podman >/dev/null 2>&1 && podman compose version >/dev/null 2>&1; then
+        engine="podman"
+        return 0
+    fi
+
+    echo "No usable container engine found. Tried 'docker info' and 'podman compose version'. Set CONTAINER_ENGINE=docker|podman to select a usable container engine." >&2
+    return 1
+}
+
+compose() {
+    "${engine}" compose "$@"
+}
+
+# Test seam: resolve and print the selected engine without running the compose stack.
+if [ "${KANEGROWTH_COMPOSE_ENGINE_ONLY:-}" = "1" ]; then
+    resolve_container_engine
+    printf '%s\n' "$engine"
+    exit 0
+fi
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$repo_root"
 
 project="kanegrowth-version-e2e"
 
+resolve_container_engine
+
 cleanup() {
-    docker compose -p "$project" down -v --remove-orphans >/dev/null 2>&1 || true
+    if [ -n "${engine:-}" ]; then
+        compose -p "$project" down -v --remove-orphans >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup EXIT
 
@@ -27,7 +73,7 @@ export VITE_OFFLINE_GRANT_PUBLIC_KEY
 KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY="$(python3 -c 'import json;print(json.load(open("shared/fixtures/contract/offline-grant-test-keypair.json"))["privateKey"])')"
 export KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY
 
-docker compose -p "$project" up -d --build
+compose -p "$project" up -d --build
 
 for _ in $(seq 1 60); do
     if curl -fsS http://localhost:8080/health >/dev/null 2>&1; then

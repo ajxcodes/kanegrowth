@@ -113,11 +113,32 @@ pairing without the full suite) run:
 bash apps/web/scripts/test-version-compose.sh
 ```
 
+The script supports Docker or Podman for the local compose e2e path. It prefers Docker when the
+Docker daemon is usable (`docker info` succeeds), falls back to Podman when Docker is unavailable
+but `podman compose` is usable, and fails with a clear message when neither is usable. Set
+`CONTAINER_ENGINE=docker|podman` to override auto-detection explicitly (for example
+`CONTAINER_ENGINE=podman bash apps/web/scripts/test-version-compose.sh`).
+
 The script builds both sides with the test keypair and matching `KG_BUILD_COMMIT`/`KG_BUILD_TIME`,
 waits for health, runs only `apps/web/e2e/version.spec.ts`, and tears down its own compose
 project. The standalone equivalent (`npx playwright test e2e/version.spec.ts
 --project=Desktop --project=Mobile` after `npm run build`) asserts `Server: not connected` and
 that no `/version` request ever leaves the app.
+
+## Quality gate contract for e2e-focused changes (CodeLoop)
+
+- `--list` is discovery-only. It confirms scope/selection but does not satisfy e2e
+  execution evidence for an e2e-focused change.
+- E2e-focused plans/gates must run the declared Playwright e2e command(s) (actual spec execution)
+  for the affected scope, or the script that runs them. Do not mark an e2e-focused gate green on
+  `--list` output alone.
+- If execution is environment-blocked, record an explicit blocked-skip reason with evidence (the
+  command that failed and/or the missing dependency, e.g. no usable container engine or missing
+  browser/runtime dependency). A blocked skip is not a silent green pass.
+- Gate/review stages must be dispatched via the named gate/reviewer subagent so dispatch metadata is
+  recorded. A manual `codeloop` CLI transition is not a substitute for gate/review execution.
+  Dispatch metadata consistency is a codeloop-runtime responsibility; this repo contract requires
+  dispatch and forbids manual substitution.
 
 ## Running locally
 

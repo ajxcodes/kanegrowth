@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 
 // Issue #50 (AC12): the version-paired compose spec. The stack under test was built from one
-// commit by `docker compose up -d --build` (or `test-version-compose.sh`), so every assertion
+// commit by container compose (Docker or Podman) `up -d --build` (or `test-version-compose.sh`), so every assertion
 // here compares the running client and server against the root `VERSION` record: the About
 // panel's client version, and the public `/version` payload's server version and contract
 // window. This file runs with the full compose suite (CI) and via `test-version-compose.sh`.

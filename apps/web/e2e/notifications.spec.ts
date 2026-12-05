@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// Targets the `docker compose up` stack (as the CI compose job does): the ntfy service must
+// Targets the container compose (Docker or Podman) `up` stack (as the CI compose job does): the ntfy service must
 // accept the publish, the API must persist the row, and the SPA is served from the same origin.
 
 const uniqueSuffix = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

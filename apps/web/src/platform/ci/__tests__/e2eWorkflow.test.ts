@@ -177,4 +177,24 @@ describe('CI runs the real feature E2E suites (issue #17)', () => {
     const trigger = workflow.split('jobs:')[0]
     expect(trigger).not.toMatch(/\n\s+paths:/)
   })
+
+  it('documents Docker/Podman compose engine support and override for local compose e2e', () => {
+    expect(docs).toContain('CONTAINER_ENGINE')
+    expect(docs).toContain('Podman')
+    expect(docs).toContain('Docker or Podman')
+
+    expect(matrix).toContain('CONTAINER_ENGINE')
+    expect(matrix).toContain('Podman')
+    expect(matrix).toContain('Docker or Podman')
+  })
+
+  it('documents the e2e gate execution contract and gate dispatch rule', () => {
+    expect(docs).toContain('`--list` is discovery-only')
+    expect(docs).toContain('E2e-focused plans/gates must run the declared Playwright e2e command(s)')
+    expect(docs).toContain('explicit blocked-skip reason')
+    expect(docs).toContain('evidence')
+    expect(docs).toContain('not a silent green pass')
+    expect(docs).toContain('gate/reviewer subagent')
+    expect(docs).toContain('manual `codeloop` CLI transition is not a substitute')
+  })
 })
