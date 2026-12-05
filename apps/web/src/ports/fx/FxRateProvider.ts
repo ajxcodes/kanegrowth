@@ -1,4 +1,4 @@
-import type { SupportedCurrency } from '@lib/currencies'
+import type { CurrencyCode } from '@domain/currencyCode'
 import type { FxRateSource } from '@domain/fxRates'
 
 /**
@@ -16,9 +16,7 @@ export interface FxProviderResult {
 
 export interface FxRateProvider {
   id: FxRateSource
-  label: string
-  attribution?: { label: string; url: string }
-  fetchRates(quotes: readonly SupportedCurrency[], signal: AbortSignal): Promise<FxProviderResult>
+  fetchRates(quotes: readonly CurrencyCode[], signal: AbortSignal): Promise<FxProviderResult>
 }
 
 /** Client-side de-duplication of identical in-flight provider fetches. */

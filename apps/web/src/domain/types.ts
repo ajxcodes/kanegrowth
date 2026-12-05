@@ -1,6 +1,6 @@
 import type { AccountType, TransactionStatus, TransactionType } from '@shared/types'
 import type { ColumnMapping, ImportDelimiter, ImportFormat } from '@shared/csvImport'
-import type { SyncableRecord } from '@platform/db/repositories/Repository'
+import type { SyncableRecord } from './syncableRecord'
 
 /**
  * Local-store record shapes: what `JSON.parse(row.data)` yields for each

@@ -3,7 +3,7 @@ import { setCachedUser } from './cachedUser'
 import { clearOfflineGrant } from '@lib/offlineGrant'
 import { clearLocalEncryptionKey, hasAnyPinMaterial, purgeLocalPinKeys } from './pinStorage'
 import { setAccessToken } from '@lib/tokenStore'
-import { clearFxCache } from '@platform/fx/fxCache'
+import { clearFxCache } from '@adapters/fx/localStorageFxRateCache'
 import { clearFxAutoEnabled } from '@platform/fx/fxSettings'
 import { notifyFxStorageWiped } from '@platform/fx/fxStorageEvents'
 

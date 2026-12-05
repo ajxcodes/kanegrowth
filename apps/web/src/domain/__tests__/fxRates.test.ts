@@ -4,6 +4,7 @@ import {
     deriveUsdCrossRates,
     resolveConversion,
 } from '../fxRates'
+import { isFxCacheFresh, isFxCacheStale, nextRefreshAt } from '../fxCache'
 import { computeAccountTotalsPure } from '@shared/balances'
 
 describe('domain/fxRates', () => {
@@ -72,5 +73,39 @@ describe('domain/fxRates', () => {
         })
 
         expect(totals.totalAccountBalance).toBe(130)
+    })
+
+    it('cache freshness/staleness policy treats missing/invalid timestamps safely', () => {
+        const now = Date.parse('2026-12-04T12:00:00.000Z')
+        const hours = 60 * 60 * 1000
+        const days = 24 * hours
+
+        expect(isFxCacheFresh(null, now)).toBe(false)
+        expect(isFxCacheStale(null, now)).toBe(false)
+        expect(nextRefreshAt(null)).toBeNull()
+
+        const invalid = {
+            version: 1 as const,
+            base: 'USD' as const,
+            rates: { USD: 1 },
+            providerDate: '2026-12-04',
+            fetchedAt: 'not-a-date',
+            source: 'frankfurter' as const,
+        }
+        expect(isFxCacheFresh(invalid, now)).toBe(false)
+        expect(isFxCacheStale(invalid, now)).toBe(false)
+        expect(nextRefreshAt(invalid)).toBeNull()
+
+        const fresh = { ...invalid, fetchedAt: new Date(now - (12 * hours - 60_000)).toISOString() }
+        expect(isFxCacheFresh(fresh, now)).toBe(true)
+
+        const due = { ...invalid, fetchedAt: new Date(now - 12 * hours).toISOString() }
+        expect(isFxCacheFresh(due, now)).toBe(false)
+
+        const stale = { ...invalid, fetchedAt: new Date(now - 7 * days).toISOString() }
+        expect(isFxCacheStale(stale, now)).toBe(true)
+
+        const notStale = { ...invalid, fetchedAt: new Date(now - (7 * days - hours)).toISOString() }
+        expect(isFxCacheStale(notStale, now)).toBe(false)
     })
 })

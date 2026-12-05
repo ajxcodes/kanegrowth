@@ -1,7 +1,8 @@
-import { isSupportedCurrency, type SupportedCurrency } from '@lib/currencies'
+import { isSupportedCurrency } from '@lib/currencies'
 import { createHttpFxClient } from './httpFxClient'
 import { FxParseError } from './fxErrors'
 import type { FxHttpClient, FxRateProvider, FxProviderResult } from '@ports/fx/FxRateProvider'
+import type { CurrencyCode } from '@domain/currencyCode'
 
 /**
  * fawazahmed0 currency-api: optional third fallback, no key/limits, CC0,
@@ -53,8 +54,7 @@ export const createFawazahmed0Provider = (
 
   return {
     id: 'fawazahmed0',
-    label: 'currency-api (fawazahmed0)',
-    async fetchRates(_quotes: readonly SupportedCurrency[], signal: AbortSignal): Promise<FxProviderResult> {
+    async fetchRates(_quotes: readonly CurrencyCode[], signal: AbortSignal): Promise<FxProviderResult> {
       try {
         const payload = await http.fetchJson(primaryUrl, { signal, provider: 'fawazahmed0' })
         return parseFawazahmed0Payload(payload)

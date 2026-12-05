@@ -1,7 +1,8 @@
-import { isSupportedCurrency, type SupportedCurrency } from '@lib/currencies'
+import { isSupportedCurrency } from '@lib/currencies'
 import { createHttpFxClient } from './httpFxClient'
 import { FxParseError } from './fxErrors'
 import type { FxHttpClient, FxRateProvider, FxProviderResult } from '@ports/fx/FxRateProvider'
+import type { CurrencyCode } from '@domain/currencyCode'
 
 /** Frankfurter v2: keyless, MIT, CORS-enabled daily central-bank blend. */
 export const FRANKFURTER_DEFAULT_URL = 'https://api.frankfurter.dev/v2/rates'
@@ -67,8 +68,7 @@ export const createFrankfurterProvider = (
 
   return {
     id: 'frankfurter',
-    label: 'Frankfurter',
-    async fetchRates(quotes: readonly SupportedCurrency[], signal: AbortSignal): Promise<FxProviderResult> {
+    async fetchRates(quotes: readonly CurrencyCode[], signal: AbortSignal): Promise<FxProviderResult> {
       const url = new URL(baseUrl)
       url.searchParams.set('base', 'USD')
       const requested = quotes.filter((code) => code !== 'USD')

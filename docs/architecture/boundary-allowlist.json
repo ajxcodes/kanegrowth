@@ -1,0 +1,1262 @@
+[
+  {
+    "path": "src/features/accounts/AccountsPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/accounts/hooks/useAccountsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/accounts/hooks/useAccountsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/accounts/hooks/useAccountsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/accounts/hooks/useAccountsData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/accounts/hooks/useAccountsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/analytics/hooks/useAnalyticsData.ts",
+    "import": "@platform/db/repositories/analyticsSeed",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/ForgotPasswordPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/LoginPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/ResetPasswordPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/SignupPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/SignupPage.tsx",
+    "import": "@platform/timezoneSync",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/auth/VerifyEmailPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/components/AddIncomeDialog.tsx",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/components/AddIncomeDialog.tsx",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/components/AddIncomeDialog.tsx",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useBudgetsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useBudgetsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useBudgetsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useBudgetsData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useBudgetsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/budgets/hooks/useEnvelopeLedger.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/calendar/hooks/useCalendarData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/calendar/hooks/useCalendarData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/CategoriesPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/sync/syncEngine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategoriesData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategorizationRulesData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategorizationRulesData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategorizationRulesData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategorizationRulesData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/categories/hooks/useCategorizationRulesData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/dashboard/hooks/useDashboardSummaryData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/debts/hooks/useDebtPayoffData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/debts/hooks/useDebtPayoffData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/debts/hooks/useDebtPayoffData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/debts/hooks/useDebtPayoffData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/download/DownloadPage.tsx",
+    "import": "@platform/desktop/releaseManifest",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/forecast/hooks/useForecastData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/forecast/hooks/useForecastData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/forecast/hooks/useForecastData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/import/hooks/useImportPresetsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/import/hooks/useImportPresetsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/import/hooks/useImportPresetsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/import/hooks/useImportTransactionsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/onboarding/components/PinSetupPrompt.tsx",
+    "import": "@platform/offline/pinStorage",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/RecurringPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/recurring/hooks/useRecurringDrafts.ts",
+    "import": "@platform/sync/syncEngine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/reports/ReportsPage.tsx",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/reports/hooks/useReportsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/reports/hooks/useReportsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/reports/hooks/useReportsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/sync/syncEngine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/savings-goals/hooks/useSavingsGoalsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/backupApi.ts",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/AboutSettings.tsx",
+    "import": "@platform/server/serverMetadata",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/DesktopUpdateSettings.tsx",
+    "import": "@platform/desktop/updater",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/EncryptedBackupSettings.tsx",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/EncryptedBackupSettings.tsx",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/EncryptedBackupSettings.tsx",
+    "import": "@platform/security/encryptedBackup",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/FailedSyncOps.tsx",
+    "import": "@platform/sync/syncEngine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/FailedSyncOps.tsx",
+    "import": "@platform/sync/entityMap",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/PinSettings.tsx",
+    "import": "@platform/offline/pinStorage",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/lockConfig",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/lockVerifier",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/securityServices",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/lockEvents",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/lockStateMachine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SecuritySettings.tsx",
+    "import": "@platform/security/RecoveryCodeEntry",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SyncSettings.tsx",
+    "import": "@platform/sync/useSyncStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SyncStatusBadge.tsx",
+    "import": "@platform/sync/useSyncStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SyncStatusBadge.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SyncStatusBadge.tsx",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/components/SyncStatusBadge.tsx",
+    "import": "@platform/sync/conflicts",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useLocalBackup.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useLocalBackup.ts",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useTransactionTemplatesData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useTransactionTemplatesData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useTransactionTemplatesData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useTransactionTemplatesData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/hooks/useTransactionTemplatesData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/personalBackupExport.ts",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/settings/personalBackupExport.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/sinking-funds/hooks/useSinkingFunds.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/sinking-funds/hooks/useSinkingFunds.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/subscriptions/hooks/useSubscriptionsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/subscriptions/hooks/useSubscriptionsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/subscriptions/hooks/useSubscriptionsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/subscriptions/hooks/useSubscriptionsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/TagsPage.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/sync/syncEngine",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/tags/hooks/useTagsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/TransactionsPage.tsx",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/TransactionsPage.tsx",
+    "import": "@platform/db/receiptMetadata",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/TransactionsPage.tsx",
+    "import": "@platform/desktop/downloadExport",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/QuickAddDropdown.tsx",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/QuickAddDropdown.tsx",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/QuickAddDropdown.tsx",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/db/receiptBlobCache",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/sync/receiptUploadQueue",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/db/receiptMetadata",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/components/ReceiptAttachments.tsx",
+    "import": "@platform/offline/useOnlineStatus",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/hooks/useTransactionsData.ts",
+    "import": "@platform/db/useLocalQuery",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/hooks/useTransactionsData.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/hooks/useTransactionsData.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/hooks/useTransactionsData.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/features/transactions/hooks/useTransactionsData.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing feature->platform coupling; migrate to port/context in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/accountBalances.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/accountBalances.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/backup.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/backup.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/backup.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/budgetProgress.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/budgetProgress.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/calendar.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/calendar.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/categorizationRules.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/categorizationRules.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/dashboard.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/dashboard.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/debtPayoff.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/debtPayoff.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/forecast.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/forecast.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importPresets.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importPresets.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importPresets.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importTransactions.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importTransactions.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/importTransactions.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/reports.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/reports.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/savingsGoalProgress.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/savingsGoalProgress.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/sinkingFunds.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/sinkingFunds.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/splits.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/splits.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/splits.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/subscriptions.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/subscriptions.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/transactionSearch.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/transactionSearch.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/transfers.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/transfers.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/transfers.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing domain->platform coupling (local DB-backed domain service); migrate to platform/application service in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/backup.ts",
+    "import": "@lib/types/api",
+    "reason": "Pre-existing domain->lib type import in backup service; move types to domain/shared in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/domain/backup.ts",
+    "import": "@lib/appMode",
+    "reason": "Pre-existing domain->lib import in backup service; inject mode flag in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/analytics/SqliteAnalyticsAdapter.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing adapter->platform DB type coupling; introduce port/db abstraction in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/analytics/TauriAnalyticsAdapter.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing adapter->platform DB type coupling; introduce port/db abstraction in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/analytics/createAnalyticsService.ts",
+    "import": "@platform/db/bootstrapLocalDb",
+    "reason": "Pre-existing adapter composition helper imports platform bootstrap; move wiring to app in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/analytics/createAnalyticsService.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing adapter composition helper imports platform db instance; move wiring to app in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/demoData/SqliteStandaloneDemoDataAdapter.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing adapter->platform DB type coupling; introduce port/db abstraction in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/demoData/SqliteStandaloneDemoDataAdapter.ts",
+    "import": "@platform/db/repositories/analyticsSeed",
+    "reason": "Pre-existing adapter->platform seed coupling; move behind port in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/demoData/createStandaloneDemoDataService.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing adapter composition helper imports platform db instance; move wiring to app in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/envelope/SqliteEnvelopeLedgerAdapter.ts",
+    "import": "@platform/db/LocalDb",
+    "reason": "Pre-existing adapter->platform DB type coupling; introduce port/db abstraction in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/envelope/SqliteEnvelopeLedgerAdapter.ts",
+    "import": "@platform/db/generateLocalId",
+    "reason": "Pre-existing adapter->platform id generation coupling; inject via port in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/envelope/SqliteEnvelopeLedgerAdapter.ts",
+    "import": "@platform/db/repositories/Repository",
+    "reason": "Pre-existing adapter->platform repository coupling; introduce port/db abstraction in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/adapters/envelope/createEnvelopeLedgerService.ts",
+    "import": "@platform/db/localDbInstance",
+    "reason": "Pre-existing adapter composition helper imports platform db instance; move wiring to app in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  },
+  {
+    "path": "src/lib/secureStore.ts",
+    "import": "@ports/security/SecureStore",
+    "reason": "Pre-existing lib->ports coupling for secure store type; invert dependency in follow-up",
+    "owner": "#64-followup",
+    "expires": "2026-12-31"
+  }
+]

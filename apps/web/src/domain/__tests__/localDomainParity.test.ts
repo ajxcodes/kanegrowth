@@ -9,7 +9,8 @@ import type { LocalDb } from '@platform/db/LocalDb'
 import { recomputeLocalAccountBalance, recomputeAllLocalAccountBalances } from '../accountBalances'
 import { computeLocalBudgetProgress, listLocalBudgetsWithProgress } from '../budgetProgress'
 import { computeLocalSavingsGoalProgress } from '../savingsGoalProgress'
-import { convertAmountWithRates, convertAmountLocal } from '../currency'
+import { convertAmountWithRates } from '../currency'
+import { convertAmountLocal } from '@platform/currency/convertAmountLocal'
 import {
   ruleMatchesTransactionLocal,
   applyLocalCategorizationRules,

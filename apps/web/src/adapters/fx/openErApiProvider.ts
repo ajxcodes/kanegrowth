@@ -1,7 +1,8 @@
-import { isSupportedCurrency, type SupportedCurrency } from '@lib/currencies'
+import { isSupportedCurrency } from '@lib/currencies'
 import { createHttpFxClient } from './httpFxClient'
 import { FxParseError } from './fxErrors'
 import type { FxHttpClient, FxRateProvider, FxProviderResult } from '@ports/fx/FxRateProvider'
+import type { CurrencyCode } from '@domain/currencyCode'
 
 /**
  * ExchangeRate-API open access: keyless, ~166 currencies, daily, CORS.
@@ -72,9 +73,7 @@ export const createOpenErApiProvider = (
 
   return {
     id: 'open-er-api',
-    label: 'ExchangeRate-API',
-    attribution: OPEN_ER_API_ATTRIBUTION,
-    async fetchRates(_quotes: readonly SupportedCurrency[], signal: AbortSignal): Promise<FxProviderResult> {
+    async fetchRates(_quotes: readonly CurrencyCode[], signal: AbortSignal): Promise<FxProviderResult> {
       const payload = await http.fetchJson(baseUrl, { signal, provider: 'open-er-api' })
       return parseOpenErApiPayload(payload)
     },

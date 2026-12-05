@@ -2558,6 +2558,7 @@ dependencies = [
  "keyring",
  "log",
  "ndk-context",
+ "objc2-local-authentication",
  "pbkdf2",
  "rusqlite",
  "serde",

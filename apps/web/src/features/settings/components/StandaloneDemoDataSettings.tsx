@@ -6,7 +6,7 @@ import type {
     StandaloneDemoDataSnapshot,
 } from '@ports/demoData/StandaloneDemoDataPort'
 import type { StandaloneDemoStatus } from '@domain/standaloneDemo'
-import { createStandaloneDemoDataService } from '@adapters/demoData/createStandaloneDemoDataService'
+import { createStandaloneDemoDataService } from '@/app/services/createStandaloneDemoDataService'
 import ConfirmDialog from '@ui/ConfirmDialog'
 
 const STATUS_LABELS: Record<StandaloneDemoStatus, string> = {

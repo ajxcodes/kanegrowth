@@ -6,11 +6,8 @@ import { useFxRates } from '../useFxRates'
 import { UserContext } from '../UserContext'
 import { PREFS_CHANGED_TABLE } from '@lib/format'
 import { tableInvalidationBus } from '@lib/tableInvalidationBus'
-import {
-  clearFxCache,
-  writeFxCache,
-  type FxRateCacheV1,
-} from '@platform/fx/fxCache'
+import { clearFxCache, writeFxCache } from '@adapters/fx/localStorageFxRateCache'
+import type { FxRateCacheV1 } from '@domain/fxCache'
 import {
   clearFxAutoEnabled,
   FX_AUTO_ENABLED_KEY,

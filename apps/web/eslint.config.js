@@ -7,46 +7,53 @@ import importX from 'eslint-plugin-import-x'
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
 
 /**
- * RF0/RF6 (structural refactor, Phase 1). The `no-restricted-paths` zones pin the layer
- * boundaries from ROADMAP § *Target Repository Structure*: the design system (`ui/`) never
- * reaches into features/app/platform/domain, `lib/` stays a leaf, the pure `domain/` engine
- * takes no UI import, and `platform/` is consumed by features/app rather than the reverse.
- * RF6 created the dirs and (user decision) relocated every offending file so all four zones
- * pass as `error` on production code. The zones apply to production modules only — a test that
- * renders a provider or a feature page is not an architecture violation, so the test-file glob
- * block at the end of this config turns the rule off for tests. RF15 tightens further once RF14
- * normalises the layering.
+ * Hexagonal boundary zones (#64). Fast-feedback subset of the full matrix documented in
+ * docs/architecture/boundaries.md. The Vitest architecture test is the authoritative
+ * matrix/allowlist enforcer (ESLint zones cannot express per-import allowlists).
+ *
+ * Intentionally not hard-failed here: pre-existing `features/** -> platform/**` edges
+ * (allowlisted in docs/architecture/boundary-allowlist.json). The TS arch test enforces them.
  */
 const BOUNDARY_ZONES = [
   {
     target: './src/ui/**',
-    from: ['./src/features/**', './src/app/**', './src/platform/**', './src/domain/**'],
-    message: 'ui/ is the design system — it may import lib/ only, never features/, app/, platform/ or domain/.',
+    from: ['./src/features/**', './src/app/**', './src/platform/**', './src/domain/**', './src/adapters/**', './src/ports/**'],
+    message: 'ui/ is the design system — it may import lib/ only, never features/, app/, platform/, domain/, adapters/ or ports/.',
   },
   {
     target: './src/lib/**',
-    from: ['./src/features/**', './src/app/**', './src/ui/**', './src/platform/**', './src/domain/**'],
-    message: 'lib/ holds leaf utilities — it must not import app-layer code.',
+    from: ['./src/features/**', './src/app/**', './src/ui/**', './src/platform/**', './src/domain/**', './src/adapters/**'],
+    message: 'lib/ holds leaf utilities — it must not import app-layer code. (Pre-existing lib->ports edge allowlisted in docs/architecture/boundary-allowlist.json.)',
   },
   {
     target: './src/domain/**',
-    from: ['./src/features/**', './src/app/**', './src/ui/**', './src/adapters/**'],
-    message: 'domain/ is the pure local-first engine — no features/, app/, ui/ or adapters/ imports.',
+    from: ['./src/features/**', './src/app/**', './src/ui/**', './src/adapters/**', './src/ports/**'],
+    message: 'domain/ is the pure local-first engine — no features/, app/, ui/, adapters/ or ports/ imports. (Pre-existing domain->platform/lib edges are allowlisted in docs/architecture/boundary-allowlist.json; Vitest arch test enforces.)',
   },
   {
     target: './src/domain/analytics/**',
-    from: ['./src/platform/**', './src/adapters/**', './src/ports/**', './src/features/**', './src/app/**', './src/ui/**'],
-    message: 'domain/analytics/ is a pure Hexagonal domain core — zero platform/DB/adapters/UI imports.',
+    from: ['./src/platform/**', './src/adapters/**', './src/ports/**', './src/features/**', './src/app/**', './src/ui/**', './src/lib/**'],
+    message: 'domain/analytics/ is a pure Hexagonal domain core — zero platform/DB/adapters/UI/lib imports.',
   },
   {
     target: './src/ports/**',
-    from: ['./src/adapters/**', './src/platform/**', './src/features/**', './src/app/**', './src/ui/**'],
-    message: 'ports/ defines Hexagonal interfaces — it may import domain/ only.',
+    from: ['./src/adapters/**', './src/platform/**', './src/features/**', './src/app/**', './src/ui/**', './src/lib/**'],
+    message: 'ports/ defines Hexagonal interfaces — it may import domain/ only (no lib/adapters/platform/features/app/ui).',
+  },
+  {
+    target: './src/adapters/**',
+    from: ['./src/features/**', './src/app/**', './src/ui/**'],
+    message: 'adapters/ implement ports — no features/, app/ or ui/ imports.',
   },
   {
     target: './src/platform/**',
     from: ['./src/features/**', './src/app/**'],
     message: 'platform/ is the local-first runtime — features/app consume it, not the reverse.',
+  },
+  {
+    target: './src/features/**',
+    from: ['./src/adapters/**'],
+    message: 'features/ must not import adapters/ directly; consume ports/context. (Pre-existing features->platform edges are tracked in docs/architecture/boundary-allowlist.json.)',
   },
 ]
 
