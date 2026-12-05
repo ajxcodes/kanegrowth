@@ -1,12 +1,7 @@
 import { SUPPORTED_CURRENCIES, type SupportedCurrency } from '@lib/currencies'
-import {
-  isFxCacheFresh,
-  readFxCache,
-  writeFxCache,
-  FX_REFRESH_TTL_MS,
-  type FxRateCacheV1,
-} from './fxCache'
+import { isFxCacheFresh, FX_REFRESH_TTL_MS, type FxRateCacheV1 } from '@domain/fxCache'
 import type { FxRateProvider } from '@ports/fx/FxRateProvider'
+import type { FxRateCachePort } from '@ports/fx/FxRateCachePort'
 import type { FxRateSource } from '@domain/fxRates'
 
 export interface FxRefreshError {
@@ -31,7 +26,10 @@ export interface FxRateServiceOptions {
   providers: FxRateProvider[]
   now?: () => Date
   online?: () => boolean
+  cache?: FxRateCachePort
+  /** @deprecated prefer `cache` */
   readCache?: () => FxRateCacheV1 | null
+  /** @deprecated prefer `cache` */
   writeCache?: (cache: FxRateCacheV1) => boolean | void
 }
 
@@ -56,8 +54,14 @@ export const createFxRateService = (options: FxRateServiceOptions): FxRateServic
   const providers = options.providers
   const now = options.now ?? (() => new Date())
   const online = options.online ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine))
-  const readCache = options.readCache ?? (() => readFxCache())
-  const writeCache = options.writeCache ?? ((cache: FxRateCacheV1) => writeFxCache(cache))
+  const readCache =
+    options.cache?.read ??
+    options.readCache ??
+    (() => null)
+  const writeCache =
+    options.cache?.write ??
+    options.writeCache ??
+    (() => false)
 
   let inFlight: Promise<FxRefreshResult> | null = null
   let failureCount = 0

@@ -1,5 +1,3 @@
-import type { LocalDb } from '@platform/db/LocalDb'
-import { getLocalUserPrefs } from '@platform/db/localUserPrefs'
 import {
   resolveConversion,
   type ConversionInput,
@@ -9,9 +7,9 @@ import {
 export type LocalConversionResult = ConversionMeta
 
 /**
- * Local mirror of the legacy `convertAmount` resolution, now backed by the pure
- * FX resolver so manual-only callers (and existing signature consumers) get the
- * same precedence plus `source`/`asOf` metadata.
+ * Pure legacy `convertAmount` resolution, backed by the pure FX resolver so
+ * manual-only callers (and existing signature consumers) get the same precedence
+ * plus `source`/`asOf` metadata.
  *
  * `rates` is the legacy `FROM_TO` manual map; automatic rates are layered in by
  * callers that use `convertAmountWithMeta`.
@@ -34,13 +32,3 @@ export const convertAmountWithMeta = (
   toCurrency: string,
   input: ConversionInput
 ): ConversionMeta => resolveConversion(amount, fromCurrency, toCurrency, input)
-
-export const convertAmountLocal = async (
-  db: LocalDb,
-  amount: number,
-  fromCurrency: string,
-  toCurrency: string
-): Promise<LocalConversionResult> => {
-  const prefs = await getLocalUserPrefs(db)
-  return convertAmountWithRates(amount, fromCurrency, toCurrency, prefs?.exchangeRates ?? {})
-}

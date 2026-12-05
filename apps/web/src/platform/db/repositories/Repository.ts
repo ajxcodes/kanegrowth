@@ -79,15 +79,9 @@ export type SyncableTableName =
   | 'receipts'
   | 'transactionReceipts'
 
-export interface SyncableRecord {
-  _id: string
-  updatedAt: string
-  deletedAt?: string | null
-  /** Issue #23: server-owned attribution, stamped locally for optimistic rendering. */
-  createdBy?: string | null
-  updatedBy?: string | null
-  [field: string]: unknown
-}
+import type { SyncableRecord } from '@domain/syncableRecord'
+
+export type { SyncableRecord }
 
 /** The signed-in actor id, or `undefined` when no owner has been seeded yet. A missing owner must
  * never block a local write - it only means the write goes out unattributed. */

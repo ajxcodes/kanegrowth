@@ -7,19 +7,20 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import { buildEffectiveRateMap, type FxRateSource } from '@domain/fxRates'
-import { notifyExchangeRatesChanged } from '@lib/format'
+import { buildEffectiveRateMap, type FxProviderAttribution, type FxRateSource } from '@domain/fxRates'
 import {
   isFxCacheFresh,
   isFxCacheStale,
   nextRefreshAt,
-  readFxCache,
   type FxRateCacheV1,
-} from '@platform/fx/fxCache'
+} from '@domain/fxCache'
+import { notifyExchangeRatesChanged } from '@lib/format'
 import { readFxAutoEnabled, writeFxAutoEnabled } from '@platform/fx/fxSettings'
 import { FX_STORAGE_WIPED_EVENT } from '@platform/fx/fxStorageEvents'
 import { createFxRateService, type FxRateService } from '@platform/fx/fxService'
 import { createDefaultFxProviders } from '@adapters/fx/createDefaultFxProviders'
+import { createLocalStorageFxRateCache } from '@adapters/fx/localStorageFxRateCache'
+import { OPEN_ER_API_ATTRIBUTION } from '@adapters/fx/openErApiProvider'
 import { UserContext } from './UserContext'
 
 export interface FxRatesStatus {
@@ -44,6 +45,7 @@ export interface FxRatesContextValue {
   mergedRates: Record<string, number>
   cache: FxRateCacheV1 | null
   refresh: (force?: boolean) => Promise<void>
+  providerAttributions: Partial<Record<FxRateSource, FxProviderAttribution>>
 }
 
 const EMPTY_RATES: Record<string, number> = {}
@@ -79,8 +81,9 @@ const FxRatesProvider: React.FC<FxRatesProviderProps> = ({
   const nowRef = useRef<() => Date>(nowOverride ?? (() => new Date()))
   const onlineRef = useRef<() => boolean>(onlineOverride ?? defaultOnline)
 
+  const cachePort = useMemo(() => createLocalStorageFxRateCache(), [])
   const [cache, setCache] = useState<FxRateCacheV1 | null>(() =>
-    initialCache !== undefined ? initialCache : readFxCache()
+    initialCache !== undefined ? initialCache : cachePort.read()
   )
   const cacheRef = useRef<FxRateCacheV1 | null>(cache)
   cacheRef.current = cache
@@ -99,7 +102,7 @@ const FxRatesProvider: React.FC<FxRatesProviderProps> = ({
   const previousUserIdRef = useRef(userId)
 
   const resetFromStorage = useCallback(() => {
-    const nextCache = readFxCache()
+    const nextCache = cachePort.read()
     const nextAutoEnabled = readFxAutoEnabled()
     cacheRef.current = nextCache
     autoEnabledRef.current = nextAutoEnabled
@@ -107,7 +110,12 @@ const FxRatesProvider: React.FC<FxRatesProviderProps> = ({
     setAutoEnabledState(nextAutoEnabled)
     setLoading(false)
     setError(null)
-  }, [])
+  }, [cachePort])
+
+  const providerAttributions = useMemo<Partial<Record<FxRateSource, FxProviderAttribution>>>(
+    () => ({ 'open-er-api': OPEN_ER_API_ATTRIBUTION }),
+    []
+  )
 
   const service = useMemo<FxRateService>(
     () =>
@@ -116,8 +124,9 @@ const FxRatesProvider: React.FC<FxRatesProviderProps> = ({
         providers: createDefaultFxProviders(),
         now: () => nowRef.current(),
         online: () => onlineRef.current(),
+        cache: cachePort,
       }),
-    [injectedService]
+    [injectedService, cachePort]
   )
 
   const refresh = useCallback(
@@ -253,8 +262,9 @@ const FxRatesProvider: React.FC<FxRatesProviderProps> = ({
       mergedRates,
       cache,
       refresh,
+      providerAttributions,
     }),
-    [autoEnabled, setAutoEnabled, status, manualRates, automaticUsdRates, mergedRates, cache, refresh]
+    [autoEnabled, setAutoEnabled, status, manualRates, automaticUsdRates, mergedRates, cache, refresh, providerAttributions]
   )
 
   return <FxRatesContext.Provider value={value}>{children}</FxRatesContext.Provider>

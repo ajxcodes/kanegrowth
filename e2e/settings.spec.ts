@@ -14,7 +14,8 @@ const openSettings = async (page: Page) => {
   if (await dismissPrompt.isVisible().catch(() => false)) {
     await dismissPrompt.click({ force: true })
   }
-  const openSettingsBtn = page.locator('button[aria-label="Open settings"]:visible')
+  const openSettingsBtn = page.getByRole('button', { name: 'Open settings' }).first()
+  await expect(openSettingsBtn).toBeVisible()
   await openSettingsBtn.evaluate((el) => {
     const node = el as HTMLElement
     node.scrollIntoView({ block: 'nearest', inline: 'nearest' })

@@ -5,7 +5,9 @@ async function openSettings(page: Page) {
   if (await openNav.isVisible().catch(() => false)) {
     await openNav.click()
   }
-  await page.getByRole('button', { name: 'Open settings' }).locator('visible=true').first().click()
+  const openSettingsBtn = page.getByRole('button', { name: 'Open settings' }).first()
+  await expect(openSettingsBtn).toBeVisible()
+  await openSettingsBtn.click()
   await expect(page.getByTestId('appearance-settings')).toBeVisible()
 }
 

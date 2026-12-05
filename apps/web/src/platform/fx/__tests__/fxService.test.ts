@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFxRateService } from '../fxService'
-import type { FxRateCacheV1 } from '../fxCache'
+import type { FxRateCacheV1 } from '@domain/fxCache'
 import type { FxRateProvider } from '@ports/fx/FxRateProvider'
 
 const now = new Date('2026-12-04T12:00:00.000Z')
@@ -19,7 +19,6 @@ const provider = (
     fetchRates: FxRateProvider['fetchRates']
 ): FxRateProvider => ({
     id,
-    label: id,
     fetchRates,
 })
 
@@ -41,8 +40,7 @@ describe('platform/fx/fxService', () => {
             providers: [frankfurter, openEr],
             now: () => now,
             online: () => true,
-            readCache: () => null,
-            writeCache,
+            cache: { read: () => null, write: writeCache, clear: vi.fn() },
         })
 
         const result = await service.refresh({
@@ -68,8 +66,7 @@ describe('platform/fx/fxService', () => {
             providers: [provider('frankfurter', fetchRates)],
             now: () => now,
             online: () => false,
-            readCache: () => null,
-            writeCache: () => true,
+            cache: { read: () => null, write: () => true, clear: vi.fn() },
         })
 
         const disabled = await service.refresh({ enabled: false, currentCache: null })
@@ -91,8 +88,7 @@ describe('platform/fx/fxService', () => {
             ],
             now: () => now,
             online: () => true,
-            readCache: () => previous,
-            writeCache,
+            cache: { read: () => previous, write: writeCache, clear: vi.fn() },
         })
 
         const result = await service.refresh({ enabled: true, force: true, currentCache: previous })

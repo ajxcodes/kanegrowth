@@ -14,6 +14,11 @@ export type FxRateSource = 'frankfurter' | 'open-er-api' | 'fawazahmed0'
 
 export type ConversionSource = 'manual' | 'auto' | 'fallback'
 
+export interface FxProviderAttribution {
+  label: string
+  url: string
+}
+
 export interface ConversionMeta {
   convertedAmount: number
   rateApplied: number

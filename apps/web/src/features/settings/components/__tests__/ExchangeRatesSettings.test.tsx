@@ -6,7 +6,7 @@ import ExchangeRatesSettings from '../ExchangeRatesSettings'
 import FxRatesProvider from '@/app/providers/FxRatesContext'
 import { UserContext } from '@/app/providers/UserContext'
 import { FX_AUTO_ENABLED_KEY } from '@platform/fx/fxSettings'
-import type { FxRateCacheV1 } from '@platform/fx/fxCache'
+import type { FxRateCacheV1 } from '@domain/fxCache'
 import type { FxRateService } from '@platform/fx/fxService'
 import type { User } from '@lib/types/api'
 

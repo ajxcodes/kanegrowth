@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
     clearFxCache,
     FX_CACHE_KEY,
-    isFxCacheFresh,
-    isFxCacheStale,
     readFxCache,
     writeFxCache,
+} from '@adapters/fx/localStorageFxRateCache'
+import {
+    isFxCacheFresh,
+    isFxCacheStale,
     type FxRateCacheV1,
-} from '../fxCache'
+} from '@domain/fxCache'
 
 const validCache = (): FxRateCacheV1 => ({
     version: 1,

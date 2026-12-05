@@ -3,7 +3,6 @@ import { FiRefreshCw } from 'react-icons/fi'
 import { useFxRates } from '@/app/providers/useFxRates'
 import { formatDisplayDateTime } from '@lib/format'
 import type { FxRateSource } from '@domain/fxRates'
-import { OPEN_ER_API_ATTRIBUTION } from '@adapters/fx/openErApiProvider'
 import ExternalLink from '@ui/ExternalLink'
 
 const SOURCE_LABELS: Record<FxRateSource, string> = {
@@ -18,11 +17,11 @@ const SOURCE_LABELS: Record<FxRateSource, string> = {
  * editing stays in the cloud-only `ManualRatesSettings`.
  */
 const AutomaticRatesSettings: React.FC = () => {
-    const { autoEnabled, setAutoEnabled, status, cache, refresh } = useFxRates()
+    const { autoEnabled, setAutoEnabled, status, cache, refresh, providerAttributions } = useFxRates()
 
     const sourceLabel = status.source ? SOURCE_LABELS[status.source] : null
     const noCacheOffline = !cache && !status.online
-    const showAttribution = status.usedSources.includes('open-er-api')
+    const attribution = status.usedSources.map((source) => providerAttributions[source]).find(Boolean)
 
     return (
         <div className="space-y-3" data-testid="fx-automatic-settings">
@@ -112,10 +111,10 @@ const AutomaticRatesSettings: React.FC = () => {
                 )}
             </div>
 
-            {showAttribution && (
+            {attribution && (
                 <p className="text-xs text-text-muted" data-testid="fx-attribution">
-                    <ExternalLink href={OPEN_ER_API_ATTRIBUTION.url} className="underline hover:text-accent">
-                        {OPEN_ER_API_ATTRIBUTION.label}
+                    <ExternalLink href={attribution.url} className="underline hover:text-accent">
+                        {attribution.label}
                     </ExternalLink>
                 </p>
             )}

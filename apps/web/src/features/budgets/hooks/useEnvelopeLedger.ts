@@ -9,7 +9,7 @@ import type {
   MoveAllocationInput,
   RecordIncomeInput,
 } from '@ports/envelope/EnvelopeLedgerPort'
-import { createEnvelopeLedgerService } from '@adapters/envelope/createEnvelopeLedgerService'
+import { createEnvelopeLedgerService } from '@/app/services/createEnvelopeLedgerService'
 import { useLocalQuery } from '@platform/db/useLocalQuery'
 import { useUser } from '@/app/providers/useUser'
 import { useWorkspace } from '@/app/providers/useWorkspace'
@@ -62,7 +62,7 @@ export const useEnvelopeLedger = (options: UseEnvelopeLedgerOptions): UseEnvelop
   const serviceRef = useRef<Promise<EnvelopeLedgerPort> | null>(null)
   const getService = useCallback((): Promise<EnvelopeLedgerPort> => {
     if (!serviceRef.current) serviceRef.current = createEnvelopeLedgerService()
-    return serviceRef.current
+    return serviceRef.current!
   }, [])
 
   const query: EnvelopeMonthQuery = { month, workspaceId, timezone, accountIds: accountIds ?? [] }

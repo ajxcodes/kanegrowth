@@ -13,7 +13,7 @@ import type {
   TransactionRecord,
 } from '@domain/analytics/types'
 import type { AnalyticsUseCasePort } from '@ports/analytics/AnalyticsUseCasePort'
-import { createAnalyticsService } from '@adapters/analytics/createAnalyticsService'
+import { createAnalyticsService } from '@/app/services/createAnalyticsService'
 import { tableInvalidationBus } from '@lib/tableInvalidationBus'
 import { STANDALONE_FIXTURE_META } from '@platform/db/repositories/analyticsSeed'
 

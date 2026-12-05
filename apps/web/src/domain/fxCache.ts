@@ -1,14 +1,11 @@
-import { isSupportedCurrency } from '@lib/currencies'
-import type { FxRateSource } from '@domain/fxRates'
+import type { FxRateSource } from './fxRates'
 
 /**
- * Versioned, device-local cache of public FX rates (issue #60).
+ * Pure FX cache policy/types (no storage, no network).
  *
- * This is deliberately NOT SQLCipher, NOT synced, and NOT included in backups:
- * it is public data with no PII, so it lives in `localStorage` and is cleared on
- * sign-out/data wipe. Manual overrides stay in the synced profile.
+ * The localStorage IO adapter lives in `adapters/fx/`; this module owns the
+ * versioned envelope shape and the freshness/staleness rules.
  */
-export const FX_CACHE_KEY = 'kanegrowth_fx_cache_v1'
 export const FX_REFRESH_TTL_MS = 12 * 60 * 60 * 1000
 export const FX_STALE_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -29,6 +26,8 @@ export interface FxRateCacheV1 {
   usedSources?: FxRateSource[]
 }
 
+export type FxRateCacheEnvelope = FxRateCacheV1
+
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 
 const isDateOnly = (value: unknown): value is string => {
@@ -46,7 +45,18 @@ const isUsableRate = (value: unknown): value is number =>
 const isFxRateSource = (value: unknown): value is FxRateSource =>
   typeof value === 'string' && (FX_RATE_SOURCES as readonly string[]).includes(value)
 
-const validateCache = (value: unknown): FxRateCacheV1 | null => {
+export type FxCurrencyCodeValidator = (code: string) => boolean
+
+const defaultCurrencyCodeValidator: FxCurrencyCodeValidator = (code) => /^[A-Z]{3,6}$/.test(code)
+
+/**
+ * Validates a cache envelope. `isAllowedCurrencyCode` lets the storage adapter
+ * enforce the curated supported-currency list without making domain depend on lib.
+ */
+export const validateFxCacheEnvelope = (
+  value: unknown,
+  isAllowedCurrencyCode: FxCurrencyCodeValidator = defaultCurrencyCodeValidator
+): FxRateCacheV1 | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const candidate = value as Partial<FxRateCacheV1>
 
@@ -61,7 +71,7 @@ const validateCache = (value: unknown): FxRateCacheV1 | null => {
   const rates: Record<string, number> = {}
   for (const [rawCode, rate] of Object.entries(candidate.rates)) {
     const code = rawCode.trim().toUpperCase()
-    if (!isSupportedCurrency(code)) return null
+    if (!isAllowedCurrencyCode(code)) return null
     if (!isUsableRate(rate)) return null
     rates[code] = rate
   }
@@ -83,71 +93,6 @@ const validateCache = (value: unknown): FxRateCacheV1 | null => {
     source: candidate.source,
     ...(candidate.nextUpdateAt ? { nextUpdateAt: candidate.nextUpdateAt } : {}),
     ...(usedSources ? { usedSources } : {}),
-  }
-}
-
-const safeStorage = (): Storage | null => {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
-}
-
-/** Synchronous, guarded read. Malformed/unknown/partial envelopes are removed and return `null`. */
-export const readFxCache = (storage: Storage | null = safeStorage()): FxRateCacheV1 | null => {
-  if (!storage) return null
-  let raw: string | null = null
-  try {
-    raw = storage.getItem(FX_CACHE_KEY)
-  } catch {
-    return null
-  }
-  if (!raw) return null
-
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    const validated = validateCache(parsed)
-    if (!validated) {
-      try {
-        storage.removeItem(FX_CACHE_KEY)
-      } catch {
-        // Storage unavailable - the caller still gets a null cache.
-      }
-      return null
-    }
-    return validated
-  } catch {
-    try {
-      storage.removeItem(FX_CACHE_KEY)
-    } catch {
-      // Storage unavailable - the caller still gets a null cache.
-    }
-    return null
-  }
-}
-
-/** Writes only a complete, validated envelope. Returns false when the caller's data is invalid. */
-export const writeFxCache = (
-  cache: FxRateCacheV1,
-  storage: Storage | null = safeStorage()
-): boolean => {
-  if (!storage) return false
-  const validated = validateCache(cache)
-  if (!validated) return false
-  try {
-    storage.setItem(FX_CACHE_KEY, JSON.stringify(validated))
-    return true
-  } catch {
-    return false
-  }
-}
-
-export const clearFxCache = (storage: Storage | null = safeStorage()): void => {
-  try {
-    storage?.removeItem(FX_CACHE_KEY)
-  } catch {
-    // Nothing persisted / storage unavailable.
   }
 }
 
