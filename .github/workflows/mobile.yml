@@ -3,6 +3,8 @@ name: Mobile Builds
 # Issue #27: native Android APK/AAB and iOS simulator builds from the Tauri v2 shell.
 # This is intentionally separate from `ci.yml`: the heavy Android/iOS toolchains should not run on
 # every PR, and it is not a required check yet (see docs/testing.md).
+# Automated native e2e smoke (non-required, smoke-first) is defined in docs/testing/e2e-matrix.md
+# and docs/testing/tauri-e2e-harness.md; this workflow currently builds artifacts/manual smoke only.
 #
 # `paths:` is a deliberate superset of the plan's `apps/web/**` + `crates/**` list: `shared/**` is
 # imported by the web bundle, so a change there must rebuild the mobile artifacts too.

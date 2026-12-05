@@ -1,0 +1,37 @@
+# E2E Coverage Matrix
+
+This document is the source of truth for end-to-end coverage across KaneGrowth runtime combinations.
+"e2e passes" means the required scenario rows below pass for the flows marked required.
+
+## Scenario × flow matrix
+
+| Scenario | Runtime | Harness | Entry point / command | Critical flows (required unless marked N/A) | CI job name | Required? | Notes |
+|---|---|---|---|---|---|---|---|
+| webapp-only | Standalone webapp (local/demo data, no real server) on Desktop + Mobile viewports | Playwright (`playwright.config.ts`, `testDir: ./e2e`) | `npm run test:e2e` (local: `npm run build && npm run test:e2e`; single spec `npx playwright test e2e/<spec>`) | Budgeting/envelopes; transactions CRUD + filter; settings persistence smoke; FX/currency exchange rates; lock/unlock **N/A in web mode** (the app lock depends on the platform secure-store/OS credential surface exposed by the Tauri security runtime; standalone web mode does not expose that native lock flow); import/export; analytics; branding/appearance; standalone demo data clear/reset; version/About | `Playwright E2E Standalone Suites (Desktop & Mobile)` | Yes | Deterministic: serves `dist/frontend` on `http://127.0.0.1:4173`, no non-localhost network, demo/local data seeded in-browser (OPFS/localStorage). Specs fail on unexpected external requests where asserted. |
+| webapp+server | Webapp served by compose stack against real Rust API/server (Desktop + Mobile viewports) | Playwright (`apps/web/playwright.config.ts`, `testDir: ./apps/web/e2e`) | `npm --prefix apps/web run test:e2e` with `PLAYWRIGHT_BASE_URL=http://localhost:8080` (local: `bash apps/web/scripts/test-version-compose.sh` for version pair, or run compose + env as in CI) | Auth (register/login/session restore via reload/logout); email verification path (deterministic test-mode path / API-visible state; no external SMTP inbox); sync; workspaces (create/switch/persist selection); receipts/documents (upload/attach/delete); offline-grant issuance (deterministic server-issued grant returned by register/login; native grant signature verification remains covered by Rust/contract tests); notifications; version/About + `/version` pair | `Playwright E2E Compose (Desktop & Mobile)` | Yes | Deterministic: real compose stack (`docker compose up -d --build`), test keypair fixture `shared/fixtures/contract/offline-grant-test-keypair.json`, fresh API-created users/workspaces per test (unique suffix), no external mail/SMS. |
+| Tauri desktop | Native Tauri desktop shell (Linux/macOS/Windows) | WebDriver + `tauri-driver` (native shell smoke); Playwright retained for webview-only UI where applicable | Smoke command (Linux CI, virtual display): `xvfb-run -a npm --prefix apps/web run test:e2e:tauri-desktop` (requires `tauri-driver`, a built desktop binary, and WebKitWebDriver on Linux). Until the scripted runner lands, run manually per `docs/testing/tauri-e2e-harness.md`. | Launch/auth-shell; navigation; local data CRUD smoke; sync smoke (when pointed at server); lock/unlock smoke (native OS credential / app lock) | `Tauri Desktop E2E Smoke` | No (smoke-first, non-required until stable) | Decided harness: `tauri-driver` (WebDriver) exercises the real native shell/IPC. Playwright alone cannot drive Tauri IPC/native plugins. Linux CI needs virtual display; macOS/Windows runners are follow-up. Promotion to required is a follow-up ops change. |
+| Tauri mobile | Native Tauri mobile app (Android emulator / iOS simulator) | Maestro (smoke/critical-path) for Android emulator first, iOS simulator follow-up; Appium noted as heavier alternative | Android smoke: `maestro test apps/mobile-e2e/maestro/smoke-android.yaml` (requires emulator/device + built APK). iOS smoke: `maestro test apps/mobile-e2e/maestro/smoke-ios.yaml` (requires simulator + built app). See `docs/testing/tauri-e2e-harness.md`. | Launch; local-first first-run; navigation; local data CRUD smoke; lock/unlock smoke; offline restart | `Tauri Mobile E2E Smoke (Android)` | No (smoke-first, non-required until stable) | Decided harness: Maestro for fast smoke/critical flows on emulator/simulator; Appium is the heavier cross-platform alternative when deeper device-farm control is needed. No device-farm provisioning in this change. Promotion to required is a follow-up ops change. |
+| Tauri desktop+server | Native Tauri desktop shell connected to real server | WebDriver + `tauri-driver` against a running compose/server fixture | `xvfb-run -a npm --prefix apps/web run test:e2e:tauri-desktop-server` (planned; requires desktop binary + server fixture). Manual until scripted runner lands. | Auth; sync; workspace switch; receipts/documents smoke; lock/unlock + session restore | `Tauri Desktop E2E Smoke (Server)` | No (smoke-first / follow-up) | Depends on server compose/fixture and deterministic test user. Runs after desktop smoke harness is stable. |
+| Tauri mobile+server | Native Tauri mobile app connected to real server | Maestro (preferred smoke) / Appium (deeper control) against a running compose/server fixture | `maestro test apps/mobile-e2e/maestro/smoke-android-server.yaml` (planned). Manual until fixture wiring lands. | Auth; sync; workspace switch; receipts/documents smoke; offline-grant/session restore smoke | `Tauri Mobile E2E Smoke (Android, Server)` | No (smoke-first / follow-up) | Depends on server compose/fixture, emulator networking, and deterministic test user. Runs after mobile smoke harness is stable. |
+
+## Flow coverage notes
+
+- **Standalone (webapp-only) required Playwright specs:** `analytics.spec.ts`, `appearance.spec.ts`, `branding.spec.ts`, `currency-exchange-rates.spec.ts`, `envelope-budgeting.spec.ts`, `standalone-demo-data.spec.ts`, `version.spec.ts`, `transactions.spec.ts`, `settings.spec.ts`, `import-export.spec.ts`.
+- **Compose (webapp+server) required Playwright specs:** `auth-sync.spec.ts`, `notifications.spec.ts`, `version.spec.ts`, `workspaces.spec.ts`, `sync.spec.ts`, `receipts-documents.spec.ts`, `offline-grant.spec.ts`.
+- **Web-mode lock/unlock:** N/A for the standalone web Playwright suite because the lock flow is provided by the Tauri/native security runtime (secure store + OS credential/biometric). Native lock/unlock smoke is covered by the Tauri desktop/mobile scenario rows.
+- **Email verification:** exercised through the deterministic server/test-mode path available in the compose stack (no external SMTP inbox). The scenario is considered covered when register/login/session restore is verified and the verification path is either executed via the test-mode mechanism or documented as a deterministic API path.
+- **Offline-grant:** compose stack runs with the test keypair fixture; the compose Playwright suite verifies deterministic offline-grant issuance on register/login (`offline-grant.spec.ts`). Native grant signature verification/offline unlock remains covered by Rust/contract tests and Tauri native smoke rows.
+
+## Required CI jobs (branch protection)
+
+The required check names are the workflow job `name:` values and must match exactly:
+
+- `Playwright E2E Compose (Desktop & Mobile)` (`.github/workflows/ci.yml`, job `e2e`)
+- `Playwright E2E Standalone Suites (Desktop & Mobile)` (`.github/workflows/ci.yml`, job `e2e-standalone`)
+
+Non-required / planned smoke jobs (not branch-protection gates until promoted):
+
+- `Tauri Desktop E2E Smoke`
+- `Tauri Desktop E2E Smoke (Server)`
+- `Tauri Mobile E2E Smoke (Android)`
+- `Tauri Mobile E2E Smoke (Android, Server)`
