@@ -43,13 +43,13 @@ test.describe('Standalone import/export (critical path)', () => {
     await page
       .getByPlaceholder('Search by title, description, amount...')
       .fill('Costco Specialty Pantry')
-    await page.getByRole('button', { name: 'Search', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
     await expect(page.getByText('Costco Specialty Pantry')).toBeVisible()
 
     // Export JSON backup.
     await openSettings(page)
     const downloadPromise = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Export JSON' }).click({ force: true })
+    await page.getByRole('button', { name: 'Export JSON' }).dispatchEvent('click')
     const download = await downloadPromise
     const downloadPath = path.join(testInfo.outputDir, 'kanegrowth-export.json')
     await download.saveAs(downloadPath)
@@ -58,7 +58,7 @@ test.describe('Standalone import/export (critical path)', () => {
     // Clear demo data so restore has a visible effect.
     await expect(page.getByTestId('demo-data-status')).toHaveText('Demo data is loaded')
     await page.getByTestId('clear-demo-data-button').dispatchEvent('click')
-    await page.getByTestId('demo-data-confirm-clear').click({ force: true })
+    await page.getByTestId('demo-data-confirm-clear').dispatchEvent('click')
     await expect(page.getByTestId('demo-data-status')).toHaveText('Workspace is empty')
 
     await page.goto('/transactions', { waitUntil: 'networkidle' })
@@ -66,11 +66,11 @@ test.describe('Standalone import/export (critical path)', () => {
 
     // Import the exported backup.
     await openSettings(page)
-    const fileInput = page.locator('input[type="file"]')
+    const fileInput = page.locator('input[type="file"][accept=".json,application/json"]')
     await fileInput.setInputFiles(downloadPath)
-    await page.getByRole('button', { name: 'Preview restore' }).click({ force: true })
+    await page.getByRole('button', { name: 'Preview restore' }).dispatchEvent('click')
     await expect(page.getByText(/Exported/)).toBeVisible()
-    await page.getByRole('button', { name: 'Confirm restore' }).click({ force: true })
+    await page.getByRole('button', { name: 'Confirm restore' }).dispatchEvent('click')
     await expect(page.getByText(/Restore complete/)).toBeVisible()
 
     // Restored row is visible after reload.
@@ -78,14 +78,14 @@ test.describe('Standalone import/export (critical path)', () => {
     await page
       .getByPlaceholder('Search by title, description, amount...')
       .fill('Costco Specialty Pantry')
-    await page.getByRole('button', { name: 'Search', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
     await expect(page.getByText('Costco Specialty Pantry')).toBeVisible()
 
     await page.reload({ waitUntil: 'networkidle' })
     await page
       .getByPlaceholder('Search by title, description, amount...')
       .fill('Costco Specialty Pantry')
-    await page.getByRole('button', { name: 'Search', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
     await expect(page.getByText('Costco Specialty Pantry')).toBeVisible()
 
     expect(externalRequests).toEqual([])

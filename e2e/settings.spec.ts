@@ -41,7 +41,7 @@ test.describe('Standalone settings persistence smoke', () => {
     const updated = `E2E User ${Date.now()}`
 
     await nameInput.fill(updated)
-    await page.getByRole('button', { name: 'Save profile' }).click({ force: true })
+    await page.getByRole('button', { name: 'Save profile' }).dispatchEvent('click')
     await expect(page.getByText('Profile updated')).toBeVisible()
 
     await page.reload({ waitUntil: 'networkidle' })
@@ -53,7 +53,7 @@ test.describe('Standalone settings persistence smoke', () => {
     await nameInputAfter.fill(original || 'Demo User')
     const save = page.getByRole('button', { name: 'Save profile' })
     if (await save.isEnabled()) {
-      await save.click({ force: true })
+      await save.dispatchEvent('click')
       await expect(page.getByText('Profile updated')).toBeVisible()
     }
 

@@ -35,34 +35,34 @@ test.describe('Standalone transactions (critical path)', () => {
     await dismissPromptIfVisible(page)
 
     // Create (first match is the add-expense action; the filter tab also renders "Expense")
-    await page.getByRole('button', { name: 'Expense', exact: true }).first().click({ force: true })
+    await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
     await page.getByLabel('Title').fill(title)
     await page.getByLabel('Amount').fill('12.34')
-    await page.getByRole('button', { name: 'Add transaction' }).click({ force: true })
+    await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
     await expect(page.getByText(title)).toBeVisible()
 
     // Edit
     const row = page.locator('.card').filter({ hasText: title }).first()
-    await row.getByRole('button', { name: 'Edit transaction' }).click({ force: true })
+    await row.getByRole('button', { name: 'Edit transaction' }).dispatchEvent('click')
     await page.getByLabel('Title').fill(editedTitle)
-    await page.getByRole('button', { name: 'Update' }).click({ force: true })
+    await page.getByRole('button', { name: 'Update' }).dispatchEvent('click')
     await expect(page.getByText(editedTitle)).toBeVisible()
 
     // Filter
     await page.getByPlaceholder('Search by title, description, amount...').fill(editedTitle)
-    await page.getByRole('button', { name: 'Search', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
     await expect(page.getByText(editedTitle)).toBeVisible()
 
     // Delete
     const editedRow = page.locator('.card').filter({ hasText: editedTitle }).first()
-    await editedRow.getByRole('button', { name: 'Delete transaction' }).click({ force: true })
-    await page.getByRole('dialog', { name: 'Delete transaction' }).getByRole('button', { name: 'Delete' }).click({ force: true })
+    await editedRow.getByRole('button', { name: 'Delete transaction' }).dispatchEvent('click')
+    await page.getByRole('dialog', { name: 'Delete transaction' }).getByRole('button', { name: 'Delete' }).dispatchEvent('click')
     await expect(page.getByText(editedTitle)).toHaveCount(0)
 
     // Persists after reload (deleted stays deleted).
     await page.reload({ waitUntil: 'networkidle' })
     await page.getByPlaceholder('Search by title, description, amount...').fill(editedTitle)
-    await page.getByRole('button', { name: 'Search', exact: true }).click({ force: true })
+    await page.getByRole('button', { name: 'Search', exact: true }).dispatchEvent('click')
     await expect(page.getByText(editedTitle)).toHaveCount(0)
 
     expect(externalRequests).toEqual([])

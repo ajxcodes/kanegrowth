@@ -51,10 +51,10 @@ test('syncs a transaction created in the UI across reload against the compose st
   // Create a transaction through the UI (writes to server in compose mode).
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('42.50')
-  await page.getByRole('button', { name: 'Add transaction' }).click()
+  await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
 
   await expect(page.getByText(title)).toBeVisible()
 

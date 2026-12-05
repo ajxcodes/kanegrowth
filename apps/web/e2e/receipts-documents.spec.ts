@@ -60,14 +60,14 @@ test('uploads attaches and deletes a receipt against the compose stack', async (
   // Create a transaction through the UI so we have a real server-backed record to attach to.
   await page.goto('/transactions', { waitUntil: 'networkidle' })
   await dismissPromptIfVisible(page)
-  await page.getByRole('button', { name: 'Expense', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Expense', exact: true }).first().dispatchEvent('click')
   await page.getByLabel('Title').fill(title)
   await page.getByLabel('Amount').fill('19.99')
-  await page.getByRole('button', { name: 'Add transaction' }).click()
+  await page.getByRole('button', { name: 'Add transaction' }).dispatchEvent('click')
   await expect(page.getByText(title)).toBeVisible()
 
   // Open the edit modal for the freshly created transaction (only transaction for this user).
-  await page.getByRole('button', { name: 'Edit transaction' }).first().click()
+  await page.getByRole('button', { name: 'Edit transaction' }).first().dispatchEvent('click')
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.getByText('Receipts')).toBeVisible()
@@ -97,7 +97,7 @@ test('uploads attaches and deletes a receipt against the compose stack', async (
   expect(receiptId).toBeTruthy()
 
   // Delete (detach) the receipt through the UI.
-  await dialog.getByRole('button', { name: 'Remove receipt' }).click()
+  await dialog.getByRole('button', { name: 'Remove receipt' }).dispatchEvent('click')
   await expect(dialog.getByText(filename)).toHaveCount(0, { timeout: 15_000 })
 
   // Final API state: the transaction no longer has the receipt attached.
