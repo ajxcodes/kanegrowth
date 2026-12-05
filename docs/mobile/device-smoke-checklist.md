@@ -3,6 +3,15 @@
 This is the on-device verification for issue #27. Build the **demo** flavour (it seeds the demo
 household and disables the app lock), install it, and work through the steps in order.
 
+## Automated e2e (smoke-first)
+
+Automated native coverage is tracked in [`docs/testing/e2e-matrix.md`](../testing/e2e-matrix.md)
+(Tauri mobile / Tauri mobile+server rows). The chosen harness is **Maestro** for Android emulator
+smoke first (iOS simulator follow-up); **Appium** is the heavier alternative for deeper/device-farm
+coverage. Planned smoke commands (once flows are wired): `maestro test apps/mobile-e2e/maestro/smoke-android.yaml`
+and `maestro test apps/mobile-e2e/maestro/smoke-ios.yaml`. Until then, this manual checklist is the
+fallback. See [`docs/testing/tauri-e2e-harness.md`](../testing/tauri-e2e-harness.md) for the decision.
+
 ```bash
 npm --prefix apps/web run tauri:android -- build --debug --config src-tauri/tauri.mobile-demo.conf.json
 npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json

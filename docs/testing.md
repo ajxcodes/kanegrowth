@@ -1,38 +1,62 @@
 # Testing & CI
 
+The source of truth for end-to-end coverage is [`docs/testing/e2e-matrix.md`](testing/e2e-matrix.md).
+It defines the scenario × flow matrix, the harness/command for each scenario, and which CI jobs are
+required vs non-required.
+
 ## What runs in CI
 
-| Job (required check name) | Scope |
-|---|---|
-| `Frontend Lint, Typecheck, Unit Tests & Build` | version record check, ESLint, `tsc --noEmit`, Vitest (incl. the CI-workflow guard), standalone bundle build |
-| `Rust Workspace Check & SQLCipher Tests` | fmt, clippy, `cargo check`, `cargo test --workspace`, architecture tests |
-| `Playwright E2E (Desktop & Mobile)` | compose stack + `apps/web/e2e/*.spec.ts` against the real API |
-| `Playwright E2E Standalone Suites (Desktop & Mobile)` | every `e2e/*.spec.ts` against the standalone bundle |
-| `Container Build (Single Image)` | `docker build` (single image + `api-runtime` server target) |
-| `Android APK` (mobile) | `.github/workflows/mobile.yml` builds a signed APK/AAB on `ubuntu-latest`; **not a required check yet** |
-| `iOS simulator build` (mobile) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-15`; **not a required check yet** |
+| Job (required check name) | Required? | Scope |
+|---|---|---|
+| `Frontend Lint, Typecheck, Unit Tests & Build` | Yes | version record check, ESLint, `tsc --noEmit`, Vitest (incl. the CI-workflow guard), standalone bundle build |
+| `Rust Workspace Check & SQLCipher Tests` | Yes | fmt, clippy, `cargo check`, `cargo test --workspace`, architecture tests |
+| `Playwright E2E Compose (Desktop & Mobile)` | Yes | compose stack + `apps/web/e2e/*.spec.ts` against the real API on Desktop + Mobile viewports |
+| `Playwright E2E Standalone Suites (Desktop & Mobile)` | Yes | every `e2e/*.spec.ts` against the standalone bundle on Desktop + Mobile viewports |
+| `Container Build (Single Image)` | Yes | `docker build` (single image + `api-runtime` server target) |
+| `Android APK` (mobile) | No (not a required check yet) | `.github/workflows/mobile.yml` builds a signed APK/AAB on `ubuntu-latest` |
+| `iOS simulator build` (mobile) | No (not a required check yet) | `.github/workflows/mobile.yml` builds the simulator `.app` on `macos-15` |
+| `Tauri Desktop E2E Smoke` | No (planned, smoke-first) | Native desktop shell smoke via `tauri-driver` (WebDriver); see matrix/harness docs |
+| `Tauri Mobile E2E Smoke (Android)` | No (planned, smoke-first) | Native mobile smoke via Maestro on Android emulator; see matrix/harness docs |
 
 The frontend job starts with `npm run version:check`: every derived manifest must agree with the
 root `VERSION` record (see [docs/versioning.md](versioning.md)) before anything is built.
 
-## Real feature E2E suites
+## Real feature E2E suites (standalone webapp-only)
 
 `e2e-standalone` runs `npm run test:e2e`, the root Playwright project (`playwright.config.ts`,
 `testDir: './e2e'`) on both the `Desktop` (1280x800) and `Mobile` (390x844, touch) projects:
 
-- `e2e/envelope-budgeting.spec.ts` — envelope/zero-based budgeting and Add Income (TR-44, #13)
-- `e2e/branding.spec.ts` — theme-aware logo/wordmark and zero horizontal overflow (#10)
 - `e2e/analytics.spec.ts` — analytics suite, drill-down, saved views, light/dark (#3)
+- `e2e/appearance.spec.ts` — appearance/theming controls
+- `e2e/branding.spec.ts` — theme-aware logo/wordmark and zero horizontal overflow (#10)
+- `e2e/currency-exchange-rates.spec.ts` — FX rate cache/reload behavior
+- `e2e/envelope-budgeting.spec.ts` — envelope/zero-based budgeting and Add Income (TR-44, #13)
+- `e2e/import-export.spec.ts` — deterministic export/import round-trip
+- `e2e/settings.spec.ts` — settings persistence smoke across reload
 - `e2e/standalone-demo-data.spec.ts` — demo data clear/reset (#4)
+- `e2e/transactions.spec.ts` — transaction create/edit/delete/filter
 - `e2e/version.spec.ts` — the standalone About panel reports the exact `VERSION.client` and
   `Server: not connected`, and fails if `/version` is ever requested (#50)
 
 A new `e2e/*.spec.ts` is picked up automatically on both projects; no workflow edit is needed.
-CSV/OFX import, recurring bills and offline relaunch smoke specs will therefore join the required
-suite as they land.
 `apps/web/src/platform/ci/__tests__/e2eWorkflow.test.ts` fails if the job stops running the whole
 suite (spec path, `--grep`, `--project`, `continue-on-error`), if the root config stops
 discovering `e2e/`, or if the standalone artifact stops being reused.
+
+## Compose E2E suites (webapp + server)
+
+The compose job runs `npm --prefix apps/web run test:e2e` (`apps/web/playwright.config.ts`,
+`testDir: './apps/web/e2e'`) on both the `Desktop` (1280x800) and `Mobile` (390x844, touch)
+projects against the real compose stack (`PLAYWRIGHT_BASE_URL=http://localhost:8080`):
+
+- `apps/web/e2e/auth-sync.spec.ts` — register/login/session restore via reload/logout
+- `apps/web/e2e/notifications.spec.ts` — notification center + preferences
+- `apps/web/e2e/sync.spec.ts` — authenticated sync flow against the real API
+- `apps/web/e2e/version.spec.ts` — About + `/version` match the built VERSION pair
+- `apps/web/e2e/workspaces.spec.ts` — create/switch workspace, selection survives reload
+
+Additional compose specs may be added for receipts/documents and offline-grant flows as the stack
+exposes deterministic fixtures; the matrix documents the required flow coverage.
 
 ## API integration suites (Rust)
 
@@ -50,10 +74,14 @@ file and receipts directory, then drives it over HTTP:
 
 - The bundle under test is the artifact built once by the `frontend` job
   (`standalone-frontend-dist`); it is never rebuilt inside the E2E job.
-- The suite talks only to `http://127.0.0.1:4173` (`vite preview`). `e2e/analytics.spec.ts` fails
-  on any non-localhost request and `e2e/branding.spec.ts` fails on any failed request.
+- The standalone suite talks only to `http://127.0.0.1:4173` (`vite preview`). `e2e/analytics.spec.ts`
+  fails on any non-localhost request and `e2e/branding.spec.ts` fails on any failed request.
+- Compose e2e runs against the real compose stack (`PLAYWRIGHT_BASE_URL=http://localhost:8080`);
+  test data is created through the real API with unique suffixes and isolated per test (fresh
+  user/workspace), not shared mutable fixtures.
 - `CI=true` enables `forbidOnly` and `workers: 1`; the demo dataset is seeded locally
-  (OPFS/localStorage), so no external service, fixture server or container is involved.
+  (OPFS/localStorage), so no external service, fixture server or container is involved for
+  standalone specs.
 - Runtime is 21.8 s with 4 workers and 50.5 s with `--workers=1`; no sharding is needed — revisit
   if the job approaches 15 minutes.
 
@@ -61,12 +89,16 @@ file and receipts directory, then drives it over HTTP:
 
 Repository settings → Branches → `main` → *Require status checks to pass before merging*:
 
-- `Playwright E2E (Desktop & Mobile)`
+- `Playwright E2E Compose (Desktop & Mobile)`
 - `Playwright E2E Standalone Suites (Desktop & Mobile)`
 
 Both are emitted by `.github/workflows/ci.yml` on every `pull_request` targeting `main`,
 `phase/*` or `feature/*`. There is no auto-tag job anymore (issue #50): releases are
 component-scoped `client-v*` / `server-v*` tags, and a red E2E suite still blocks the merge.
+
+Non-required (smoke-first, not branch-protection gates until promoted): `Tauri Desktop E2E Smoke`,
+`Tauri Desktop E2E Smoke (Server)`, `Tauri Mobile E2E Smoke (Android)`, `Tauri Mobile E2E Smoke
+(Android, Server)`. See the matrix for harness decisions and promotion criteria.
 
 ## Version-paired e2e
 

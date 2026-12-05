@@ -24,6 +24,16 @@ CI does this in `.github/workflows/mobile.yml`:
 The mobile jobs are **not a required status check yet** (see [../testing.md](../testing.md)).
 A fork PR without the signing secrets still builds, but the APK is unsigned.
 
+## Automated e2e (smoke-first)
+
+Automated native coverage is tracked in [`docs/testing/e2e-matrix.md`](../testing/e2e-matrix.md)
+(Tauri desktop/mobile rows). Desktop smoke uses **WebDriver + `tauri-driver`**; mobile smoke uses
+**Maestro** (Android emulator first, iOS simulator follow-up). Planned commands:
+`npm --prefix apps/web run test:e2e:tauri-desktop` (desktop) and
+`maestro test apps/mobile-e2e/maestro/smoke-android.yaml` (Android). These jobs are non-required
+until stable; this document and the manual smoke checklist remain the fallback. See
+[`docs/testing/tauri-e2e-harness.md`](../testing/tauri-e2e-harness.md).
+
 The workflow triggers on `apps/web/**`, `crates/**`, `shared/**`, the Cargo manifests and the
 workflow itself. `shared/**` is a deliberate superset of the plan's path list: the web bundle
 imports it, so a change there must rebuild the mobile artifacts.
