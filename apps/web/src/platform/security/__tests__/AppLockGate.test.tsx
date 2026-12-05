@@ -267,7 +267,7 @@ describe('AppLockGate', () => {
       document.dispatchEvent(new Event('visibilitychange'))
 
       await waitFor(() => expect(screen.queryByTestId('secret')).not.toBeInTheDocument())
-      expect(mocks.closeDb.mock.calls.length).toBeGreaterThan(closesBeforeBackground)
+      await waitFor(() => expect(mocks.closeDb.mock.calls.length).toBeGreaterThan(closesBeforeBackground))
       expect(await screen.findByRole('heading', { name: /locked in the background/i })).toBeInTheDocument()
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
