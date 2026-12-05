@@ -53,15 +53,7 @@ fn analytics_domain_has_no_forbidden_deps_or_infra_imports() {
     );
 
     let forbidden_tokens = [
-        "rusqlite",
-        "sqlx",
-        "axum",
-        "tokio",
-        "tauri",
-        "hyper",
-        "reqwest",
-        "tower::",
-        "LocalDb",
+        "rusqlite", "sqlx", "axum", "tokio", "tauri", "hyper", "reqwest", "tower::", "LocalDb",
     ];
 
     for path in files {
@@ -77,14 +69,7 @@ fn analytics_domain_has_no_forbidden_deps_or_infra_imports() {
 
     let cargo = fs::read_to_string("../analytics-domain/Cargo.toml").unwrap();
     let forbidden_deps = [
-        "rusqlite",
-        "sqlx",
-        "axum",
-        "tokio",
-        "tauri",
-        "hyper",
-        "reqwest",
-        "tower",
+        "rusqlite", "sqlx", "axum", "tokio", "tauri", "hyper", "reqwest", "tower",
     ];
     let dep_hits = find_forbidden_cargo_deps(&cargo, &forbidden_deps);
     assert!(
@@ -106,15 +91,7 @@ fn analytics_sqlite_depends_on_analytics_domain() {
 #[test]
 fn arch_boundary_checker_rejects_forbidden_dependency_token() {
     let forbidden_tokens = [
-        "rusqlite",
-        "sqlx",
-        "axum",
-        "tokio",
-        "tauri",
-        "hyper",
-        "reqwest",
-        "tower::",
-        "LocalDb",
+        "rusqlite", "sqlx", "axum", "tokio", "tauri", "hyper", "reqwest", "tower::", "LocalDb",
     ];
     let synthetic = "use rusqlite::Connection; fn main() {}";
     let hits = find_forbidden_tokens(synthetic, &forbidden_tokens);
@@ -125,14 +102,7 @@ fn arch_boundary_checker_rejects_forbidden_dependency_token() {
     );
 
     let forbidden_deps = [
-        "rusqlite",
-        "sqlx",
-        "axum",
-        "tokio",
-        "tauri",
-        "hyper",
-        "reqwest",
-        "tower",
+        "rusqlite", "sqlx", "axum", "tokio", "tauri", "hyper", "reqwest", "tower",
     ];
     let synthetic_cargo = "[dependencies]\nrusqlite = \"0.31\"\n";
     let dep_hits = find_forbidden_cargo_deps(synthetic_cargo, &forbidden_deps);
@@ -147,7 +117,10 @@ fn arch_boundary_checker_rejects_forbidden_dependency_token() {
 fn no_sql_in_handlers() {
     let api_src = Path::new("src");
     let files = collect_rs_files(api_src);
-    assert!(!files.is_empty(), "expected kanegrowth-api/src to contain Rust source files");
+    assert!(
+        !files.is_empty(),
+        "expected kanegrowth-api/src to contain Rust source files"
+    );
 
     let forbidden_sql = ["SELECT ", "INSERT ", "UPDATE ", "DELETE "];
     for path in files {
@@ -159,9 +132,8 @@ fn no_sql_in_handlers() {
         // auth.rs and db.rs are data-access modules (not HTTP handlers). The invariant is:
         // handlers/routes must not contain raw SQL. Keep this check on handler-facing sources.
         let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        let is_handler_facing = file_name == "main.rs"
-            || file_name.contains("handler")
-            || file_name.contains("route");
+        let is_handler_facing =
+            file_name == "main.rs" || file_name.contains("handler") || file_name.contains("route");
         if !is_handler_facing {
             continue;
         }
