@@ -135,9 +135,9 @@ jobs:
         run: cargo test -p kanegrowth-api --test 'arch_*'
 
   e2e:
-    name: Playwright E2E (Desktop & Mobile)
+    name: Playwright E2E Compose (Desktop & Mobile)
     runs-on: ubuntu-latest
-    needs: [frontend, rust]
+    needs: [frontend, rust, e2e-standalone]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -242,7 +242,7 @@ jobs:
   container-build:
     name: Container Build (Single Image)
     runs-on: ubuntu-latest
-    needs: [frontend, rust]
+    needs: [frontend, rust, e2e-standalone]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

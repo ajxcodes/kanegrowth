@@ -211,8 +211,8 @@ describe('CI discovers both version e2e suites without a VERSION path exclusion 
     const rootSpec = 'e2e/version.spec.ts'
     const composeSpec = 'apps/web/e2e/version.spec.ts'
 
-    it('REQUIRED_SPECS includes the version suite and both spec files exist', () => {
-        expect(e2eWorkflowTest).toContain("'version'")
+    it('required e2e specs include the version suite and both spec files exist', () => {
+        expect(e2eWorkflowTest).toContain("'version.spec.ts'")
         expect(existsSync(resolve(repoRoot, rootSpec))).toBe(true)
         expect(existsSync(resolve(repoRoot, composeSpec))).toBe(true)
     })
