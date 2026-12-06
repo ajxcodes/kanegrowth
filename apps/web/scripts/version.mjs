@@ -1,7 +1,9 @@
 // Issue #50: `VERSION` at the repository root is the ONLY hand-edited version record. Every
-// release manifest (both npm manifests, both lockfiles, `tauri.conf.json`, both component
+// release manifest (the root and web `package.json` files, `tauri.conf.json`, both component
 // `Cargo.toml` files, the two named `Cargo.lock` packages and the Android `versionName`
-// fallback) is derived from it by this module.
+// fallback) is derived from it by this module. The pnpm lockfile is deliberately not a
+// consumer: pnpm records dependency specifiers per importer, not the workspace package's own
+// version, so there is nothing for `sync` to rewrite there.
 //
 // Everything here is pure (input text in, output text/data out) so Vite, Vitest and this CLI can
 // share one implementation. CLI execution only happens when this file is the entry point, so
@@ -275,22 +277,6 @@ const setPackageJsonVersion = (text, path, version) => {
     return serializeJson(parsed)
 }
 
-const setLockfileVersions = (text, path, version) => {
-    const parsed = parseJsonFile(text, path)
-    let changed = false
-    if (parsed.version !== undefined && parsed.version !== version) {
-        parsed.version = version
-        changed = true
-    }
-    const self = parsed.packages?.['']
-    if (self && self.version !== undefined && self.version !== version) {
-        self.version = version
-        changed = true
-    }
-    if (!changed) return text
-    return serializeJson(parsed)
-}
-
 /** Replace the `version` key of the `[package]` section of a Cargo manifest. */
 const setCargoManifestVersion = (text, version) => {
     const pattern = /(^|\n)\[package\]\n([\s\S]*?)(\n\[)/
@@ -326,16 +312,8 @@ const buildConsumers = (version) => {
             rewrite: (text) => setPackageJsonVersion(text, 'package.json', client),
         },
         {
-            path: 'package-lock.json',
-            rewrite: (text) => setLockfileVersions(text, 'package-lock.json', client),
-        },
-        {
             path: 'apps/web/package.json',
             rewrite: (text) => setPackageJsonVersion(text, 'apps/web/package.json', client),
-        },
-        {
-            path: 'apps/web/package-lock.json',
-            rewrite: (text) => setLockfileVersions(text, 'apps/web/package-lock.json', client),
         },
         {
             path: 'apps/web/src-tauri/tauri.conf.json',
@@ -420,7 +398,7 @@ const runCli = () => {
                 console.error(`version drift: ${path} (${reason})`)
             }
             console.error(
-                `Run \`npm run version:sync\` after editing VERSION, or edit only VERSION (client=${record.client} server=${record.server} api=${record.api}).`,
+                `Run \`pnpm run version:sync\` after editing VERSION, or edit only VERSION (client=${record.client} server=${record.server} api=${record.api}).`,
             )
             process.exitCode = 1
             return

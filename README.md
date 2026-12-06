@@ -53,27 +53,34 @@ One hand-edited `VERSION` record at the repository root drives the client, serve
 
 ## Development & verification
 
+The repository is a [pnpm](https://pnpm.io) workspace (`apps/web` is the only package) with one
+lockfile at the root. Node 22 is the supported runtime and ships Corepack, which reads the pinned
+`packageManager` from `package.json`:
+
 ```bash
-# Install dependencies
-npm ci
-npm --prefix apps/web ci
+# Install dependencies (root workspace + apps/web)
+corepack enable pnpm
+pnpm install
 
 # Frontend lint, typecheck, unit tests, and standalone production build
-npm run lint
-npm run typecheck
-npm run test
-npm run build
+pnpm run lint
+pnpm run typecheck
+pnpm run test
+pnpm run build
 
 # Version record is in sync with every derived file
-npm run version:check
+pnpm run version:check
 
 # Rust workspace check and encrypted SQLCipher integration tests
 cargo check --workspace
 cargo test --workspace
 
 # Playwright E2E (Desktop & Mobile)
-npm run test:e2e
+pnpm run test:e2e
 ```
+
+Node 25 removed Corepack. Node 22 remains the supported runtime; on Node 25+ install pnpm
+yourself first (see <https://pnpm.io/installation>) before running the commands above.
 
 CI runs the same root suites as a required gate on every PR, alongside the compose-stack
 auth-sync spec: see [docs/testing.md](docs/testing.md).

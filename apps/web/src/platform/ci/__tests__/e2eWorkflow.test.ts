@@ -58,7 +58,7 @@ describe('CI runs the real feature E2E suites (issue #17)', () => {
 
   it('runs every root e2e spec through the standalone job with no spec or project filter', () => {
     const job = jobBlock(workflow, 'e2e-standalone')
-    expect(job).toContain('run: npm run test:e2e')
+    expect(job).toContain('run: pnpm run test:e2e')
     expect(job).not.toContain('spec.ts')
     expect(job).not.toContain('--grep')
     expect(job).not.toContain('--project')
@@ -138,7 +138,7 @@ describe('CI runs the real feature E2E suites (issue #17)', () => {
     expect(composePlaywrightConfig).toContain("name: 'Mobile'")
 
     const job = jobBlock(workflow, 'e2e')
-    expect(job).toContain('run: npm --prefix apps/web run test:e2e')
+    expect(job).toContain('run: pnpm --filter kanegrowth-web run test:e2e')
     expect(job).toContain('PLAYWRIGHT_BASE_URL')
     expect(job).not.toContain('--project')
     expect(job).not.toContain('--grep')
@@ -157,16 +157,16 @@ describe('CI runs the real feature E2E suites (issue #17)', () => {
 
   it('keeps the existing unit, Rust and container gates intact', () => {
     const frontend = jobBlock(workflow, 'frontend')
-    expect(frontend).toContain('run: npm run lint')
-    expect(frontend).toContain('run: npm run typecheck')
-    expect(frontend).toContain('run: npm run test')
-    expect(frontend).toContain('run: npm run build')
+    expect(frontend).toContain('run: pnpm run lint')
+    expect(frontend).toContain('run: pnpm run typecheck')
+    expect(frontend).toContain('run: pnpm run test')
+    expect(frontend).toContain('run: pnpm run build')
     // Issue #50: the auto-tag job is gone, so the gates are asserted individually instead of
     // through the removed aggregator `needs` list.
     expect(jobBlock(workflow, 'rust')).toContain('cargo test --workspace')
     expect(jobBlock(workflow, 'container-build')).toContain('docker build -t kanegrowth:ci .')
     // The root VERSION record is checked before anything is built.
-    expect(jobBlock(workflow, 'frontend')).toContain('npm run version:check')
+    expect(jobBlock(workflow, 'frontend')).toContain('pnpm run version:check')
   })
 
   it('has no repository-wide auto-tag and no path filter that can skip a VERSION change', () => {

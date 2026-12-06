@@ -93,4 +93,4 @@ echo "build-android-debug: NDK_HOME=$NDK_HOME"
 echo "build-android-debug: JAVA_HOME=$JAVA_HOME"
 echo "build-android-debug: binutils=$binutils_dir"
 
-exec npm --prefix apps/web run tauri:android -- build --apk --debug --target "$abi"
+exec pnpm --filter kanegrowth-web run tauri:android -- build --apk --debug --target "$abi"

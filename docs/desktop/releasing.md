@@ -16,10 +16,10 @@ server=0.1.0
 api=1
 ```
 
-`npm run version:sync` derives the root and web `package.json` files, both lockfiles,
-`tauri.conf.json`, both component `Cargo.toml` files, the `kanegrowth`/`kanegrowth-api`
-`Cargo.lock` entries and the Android `versionName` fallback. `npm run version:check` fails CI on
-any drift.
+`pnpm run version:sync` derives the root and web `package.json` files, `tauri.conf.json`, both
+component `Cargo.toml` files, the `kanegrowth`/`kanegrowth-api` `Cargo.lock` entries and the
+Android `versionName` fallback. The pnpm lockfile carries no workspace package version, so it is
+not a consumer. `pnpm run version:check` fails CI on any drift.
 
 A desktop release is tagged `client-v<client>` (for example `client-v0.1.0`). There is no
 repository-wide `v*` tag and no auto-tag job anymore: a server release is tagged

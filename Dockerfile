@@ -5,11 +5,15 @@
 FROM node:22-alpine AS frontend-build
 WORKDIR /app
 
+# Issue #83: one pnpm workspace, one lockfile. Corepack reads the `packageManager` pin from the
+# root package.json, so the Docker build installs the same pnpm version as local and CI.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json ./apps/web/
+RUN corepack enable && corepack install \
+    && pnpm --filter kanegrowth-web install --frozen-lockfile
+
 # Issue #50: the root VERSION record rides along so the build can stamp the client metadata.
 COPY VERSION ./VERSION
-COPY apps/web/package.json apps/web/package-lock.json ./apps/web/
-RUN npm --prefix apps/web ci
-
 COPY apps/web ./apps/web
 COPY shared ./shared
 
@@ -35,7 +39,7 @@ ENV VITE_LOCAL_FIRST=$VITE_LOCAL_FIRST \
     KG_BUILD_COMMIT=$KG_BUILD_COMMIT \
     KG_BUILD_TIME=$KG_BUILD_TIME
 
-RUN npm --prefix apps/web run build
+RUN pnpm --filter kanegrowth-web run build
 
 # ---------- Stage 2: build backend (static musl for Alpine runtime) ----------
 FROM rust:1-slim AS backend-build

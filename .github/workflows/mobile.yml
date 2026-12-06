@@ -108,11 +108,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: actions/setup-java@v4
         with:
@@ -188,7 +190,7 @@ jobs:
           echo "$RUNNER_TEMP/ndk-binutils" >> "$GITHUB_PATH"
 
       - name: Install frontend dependencies
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Provision the upload keystore
         id: signing
@@ -196,7 +198,7 @@ jobs:
         run: node src-tauri/scripts/prepare-android-signing.mjs --github-output "$GITHUB_OUTPUT"
 
       - name: Build the Android APK and AAB
-        run: npm --prefix apps/web run tauri:android -- build --ci
+        run: pnpm --filter kanegrowth-web run tauri:android -- build --ci
 
       - name: Stage the Android artifacts
         run: |
@@ -237,11 +239,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Select Xcode 26.3
         run: |
@@ -259,7 +263,7 @@ jobs:
           key: ios
 
       - name: Install frontend dependencies
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       # `xcodegen` accepts a malformed bundle identifier at init and only fails later at
       # `PRODUCT_BUNDLE_IDENTIFIER`, so assert the Xcode rules before generating anything.
@@ -280,7 +284,7 @@ jobs:
       - name: Generate the iOS project
         run: |
           for attempt in 1 2 3; do
-            if npm --prefix apps/web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios -- init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -290,7 +294,7 @@ jobs:
           exit 1
 
       - name: Build the simulator app
-        run: npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64-sim --no-sign --ci
 
       - name: Stage and zip the simulator app
         run: |
@@ -347,11 +351,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Select Xcode 27.2
         run: |
@@ -368,7 +374,7 @@ jobs:
           key: ios-testflight
 
       - name: Install frontend dependencies
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Assert the bundle identifier is valid for Xcode
         run: |
@@ -385,7 +391,7 @@ jobs:
       - name: Generate the iOS project
         run: |
           for attempt in 1 2 3; do
-            if npm --prefix apps/web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios -- init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -448,7 +454,7 @@ jobs:
         run: |
           # The pinned tauri-cli only accepts aarch64 | aarch64-sim | x86_64 for `--target`;
           # `aarch64` is the device triple (Rust's aarch64-apple-ios).
-          npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+          pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
 
       - name: Upload to TestFlight
         run: |

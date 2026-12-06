@@ -18,12 +18,12 @@ required vs non-required.
 | `Tauri Desktop E2E Smoke` | No (planned, smoke-first) | Native desktop shell smoke via `tauri-driver` (WebDriver); see matrix/harness docs |
 | `Tauri Mobile E2E Smoke (Android)` | No (planned, smoke-first) | Native mobile smoke via Maestro on Android emulator; see matrix/harness docs |
 
-The frontend job starts with `npm run version:check`: every derived manifest must agree with the
+The frontend job starts with `pnpm run version:check`: every derived manifest must agree with the
 root `VERSION` record (see [docs/versioning.md](versioning.md)) before anything is built.
 
 ## Real feature E2E suites (standalone webapp-only)
 
-`e2e-standalone` runs `npm run test:e2e`, the root Playwright project (`playwright.config.ts`,
+`e2e-standalone` runs `pnpm run test:e2e`, the root Playwright project (`playwright.config.ts`,
 `testDir: './e2e'`) on both the `Desktop` (1280x800) and `Mobile` (390x844, touch) projects:
 
 - `e2e/analytics.spec.ts` — analytics suite, drill-down, saved views, light/dark (#3)
@@ -45,7 +45,7 @@ discovering `e2e/`, or if the standalone artifact stops being reused.
 
 ## Compose E2E suites (webapp + server)
 
-The compose job runs `npm --prefix apps/web run test:e2e` (`apps/web/playwright.config.ts`,
+The compose job runs `pnpm --filter kanegrowth-web run test:e2e` (`apps/web/playwright.config.ts`,
 `testDir: './apps/web/e2e'`) on both the `Desktop` (1280x800) and `Mobile` (390x844, touch)
 projects against the real compose stack (`PLAYWRIGHT_BASE_URL=http://localhost:8080`):
 
@@ -121,8 +121,8 @@ but `podman compose` is usable, and fails with a clear message when neither is u
 
 The script builds both sides with the test keypair and matching `KG_BUILD_COMMIT`/`KG_BUILD_TIME`,
 waits for health, runs only `apps/web/e2e/version.spec.ts`, and tears down its own compose
-project. The standalone equivalent (`npx playwright test e2e/version.spec.ts
---project=Desktop --project=Mobile` after `npm run build`) asserts `Server: not connected` and
+project. The standalone equivalent (`pnpm exec playwright test e2e/version.spec.ts
+--project=Desktop --project=Mobile` after `pnpm run build`) asserts `Server: not connected` and
 that no `/version` request ever leaves the app.
 
 ## Quality gate contract for e2e-focused changes (CodeLoop)
@@ -143,13 +143,13 @@ that no `/version` request ever leaves the app.
 ## Running locally
 
 ```bash
-npm ci
-npm --prefix apps/web ci
-npx playwright install chromium
+corepack enable pnpm
+pnpm install
+pnpm exec playwright install chromium
 
-npm run build          # standalone bundle -> dist/frontend
-npm run test:e2e       # all e2e/*.spec.ts, Desktop + Mobile
+pnpm run build          # standalone bundle -> dist/frontend
+pnpm run test:e2e       # all e2e/*.spec.ts, Desktop + Mobile
 
 # single suite
-npx playwright test e2e/envelope-budgeting.spec.ts
+pnpm exec playwright test e2e/envelope-budgeting.spec.ts
 ```

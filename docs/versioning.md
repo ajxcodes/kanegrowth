@@ -30,14 +30,14 @@ fields are rejected — the record is data, not prose.
 ## Deriving the consumers
 
 ```bash
-npm run version:check   # read-only; names every drifted file and fails
-npm run version:sync    # rewrites only the drifted derived fields
+pnpm run version:check   # read-only; names every drifted file and fails
+pnpm run version:sync    # rewrites only the drifted derived fields
 ```
 
 Both commands are implemented by `apps/web/scripts/version.mjs` and derive:
 
-- root `package.json` + root `package-lock.json` (`version` of the record)
-- `apps/web/package.json` + `apps/web/package-lock.json`
+- root `package.json` (`version` of the record)
+- `apps/web/package.json`
 - `apps/web/src-tauri/tauri.conf.json` (`version`)
 - `apps/web/src-tauri/Cargo.toml` (`[package] version` = `client`)
 - `crates/kanegrowth-api/Cargo.toml` (`[package] version` = `server`)
@@ -45,8 +45,10 @@ Both commands are implemented by `apps/web/scripts/version.mjs` and derive:
 - `apps/web/src-tauri/gen/android/app/build.gradle.kts` — the `versionName` fallback
 
 Only these files are touched; dependency versions and the internal `analytics-*` crates are
-never rewritten. Edit `VERSION`, run `npm run version:sync`, and commit both together. CI runs
-`version:check` in the frontend job, so any drift fails before anything is built.
+never rewritten. The pnpm lockfile is deliberately not a consumer: it records dependency
+specifiers per importer, not the workspace package's own version. Edit `VERSION`, run
+`pnpm run version:sync`, and commit both together. CI runs `version:check` in the frontend job,
+so any drift fails before anything is built.
 
 ## Client build stamping
 

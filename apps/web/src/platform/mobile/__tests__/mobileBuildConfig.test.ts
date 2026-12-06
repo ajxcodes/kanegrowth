@@ -35,10 +35,10 @@ describe('mobile build configuration', () => {
         expect(pkg.scripts['build:mobile']).toBe('vite build --mode mobile')
         expect(pkg.scripts['build:mobile:demo']).toBe('vite build --mode mobile-demo')
         // Issue #50: the wrapper derives versionName/versionCode from the root VERSION record
-        // while keeping the same public CLI shape (`npm run tauri:android -- build ...`).
+        // while keeping the same public CLI shape (`pnpm --filter kanegrowth-web run tauri:android -- build ...`).
         expect(pkg.scripts['tauri:android']).toBe('node scripts/tauri-android.mjs')
         expect(pkg.scripts['tauri:ios']).toBe('tauri ios')
-        expect(tauri.build.beforeBuildCommand).toBe('npm run build:desktop')
+        expect(tauri.build.beforeBuildCommand).toBe('pnpm --filter kanegrowth-web run build:desktop')
     })
 
     it('mobile env files mirror the desktop env and only the demo flavour enables standalone seeding', () => {
@@ -70,9 +70,9 @@ describe('mobile build configuration', () => {
         )
 
         for (const config of [android, ios]) {
-            expect(config.build.beforeBuildCommand).toBe('npm run build:mobile')
+            expect(config.build.beforeBuildCommand).toBe('pnpm --filter kanegrowth-web run build:mobile')
             expect(config.bundle.createUpdaterArtifacts).toBe(false)
         }
-        expect(demo.build.beforeBuildCommand).toBe('npm run build:mobile:demo')
+        expect(demo.build.beforeBuildCommand).toBe('pnpm --filter kanegrowth-web run build:mobile:demo')
     })
 })

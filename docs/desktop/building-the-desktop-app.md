@@ -36,11 +36,13 @@ first build is slow and does not depend on a system SQLite/OpenSSL.
 From the repository root:
 
 ```bash
-npm --prefix apps/web ci
-npm --prefix apps/web run tauri:build
+corepack enable pnpm
+pnpm install
+pnpm --filter kanegrowth-web run tauri:build
 ```
 
-`tauri build` runs `npm run build:desktop` first (via `beforeBuildCommand`) and writes the Vite
+`tauri build` runs `pnpm --filter kanegrowth-web run build:desktop` first (via
+`beforeBuildCommand`) and writes the Vite
 output to the repository-root `dist/frontend`. Because `apps/web/src-tauri` is a member of the
 root Cargo workspace, the installers land under the **repository-root** `target/`:
 
@@ -57,7 +59,7 @@ target/release/bundle/nsis/
 Build one format while iterating:
 
 ```bash
-npm --prefix apps/web run tauri -- build --bundles deb
+pnpm --filter kanegrowth-web run tauri -- build --bundles deb
 ```
 
 ## Debug builds and version stamping (issue #50)
@@ -90,7 +92,7 @@ signature. Release signing is documented in [release-signing.md](release-signing
 
 - `node apps/web/src-tauri/scripts/generate-checksums.mjs --from-dir <dir> --out <dir>/SHA256SUMS.txt`
   hashes a downloaded release-assets directory.
-- `npm --prefix apps/web run tauri:icon` regenerates `apps/web/src-tauri/icons/` from
+- `pnpm --filter kanegrowth-web run tauri:icon` regenerates `apps/web/src-tauri/icons/` from
   `apps/web/public/icons/kanegrowth_logo_gold_green_transparent.png`. After regenerating, refresh
   the pinned manifest with `node apps/web/src-tauri/scripts/icon-manifest.mjs --write`; the
   `bundleIcons` test fails until you do.

@@ -162,3 +162,10 @@ every production advisory. Commands are run from the repository root.
 | `alpine:3.20` | `Dockerfile` (`api-runtime`) | Not scanned - accepted risk |
 | `binwiederhier/ntfy:v2.38.2` | `docker-compose.yml` (`ntfy`) | Not scanned - accepted risk |
 
+
+## Tooling migration note (2026-12-06, #83)
+
+The dependency figures above were measured under npm and remain the historical record of that
+audit. Issue #83 moved package management to a pnpm workspace (single root `pnpm-lock.yaml`,
+`packageManager` pinned in `package.json`); the forward-looking audit command in CI is now
+`pnpm audit --prod`. No dependency range or resolved version was changed by the migration.

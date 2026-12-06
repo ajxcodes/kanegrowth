@@ -13,7 +13,7 @@ const readVersionRecord = (): { client: string; server: string; api: number } =>
         try {
             return parseRecord(readFileSync(candidate, 'utf8'))
         } catch {
-            // Try the next path (the cwd differs between `npm run test:e2e` entry points).
+            // Try the next path (the cwd differs between `pnpm run test:e2e` entry points).
         }
     }
     throw new Error('cannot locate the root VERSION file from the e2e cwd')

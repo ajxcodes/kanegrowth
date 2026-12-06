@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "identifier": "com.kanegrowth.app",
   "build": {
-    "beforeDevCommand": "npm run dev:desktop",
-    "beforeBuildCommand": "npm run build:desktop",
+    "beforeDevCommand": "pnpm --filter kanegrowth-web run dev:desktop",
+    "beforeBuildCommand": "pnpm --filter kanegrowth-web run build:desktop",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../../../dist/frontend"
   },

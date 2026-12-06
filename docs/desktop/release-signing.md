@@ -164,7 +164,7 @@ The updater key is independent of the OS code-signing certificates. Generate a m
 with:
 
 ```bash
-npm --prefix apps/web run tauri -- signer generate -w ~/.tauri/kanegrowth.key
+pnpm --filter kanegrowth-web run tauri -- signer generate -w ~/.tauri/kanegrowth.key
 ```
 
 Commit the printed **public** key to `plugins.updater.pubkey` in `tauri.conf.json`; store the

@@ -35,42 +35,40 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       # Issue #82: production dependency advisories fail the job instead of waiting for the
       # next manual audit. Dev-only advisories are accepted risk and are not gated here.
       - name: Dependency audit (production)
-        run: npm --prefix apps/web audit --omit=dev
+        run: pnpm audit --prod
 
       # Issue #50: the root VERSION record is the only hand-edited version source. Drift in any
-      # derived manifest (both package manifests/lockfiles, Tauri/Cargo manifests, Cargo.lock or
-      # the Android versionName fallback) fails the frontend job before anything is built.
+      # derived manifest (both package manifests, Tauri/Cargo manifests, Cargo.lock or the
+      # Android versionName fallback) fails the frontend job before anything is built.
       - name: Version record check
-        run: npm run version:check
+        run: pnpm run version:check
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       - name: Unit & Adapter Tests
-        run: npm run test
+        run: pnpm run test
 
       - name: Build Standalone Web Bundle
-        run: npm run build
+        run: pnpm run build
 
       - name: Upload standalone bundle for the E2E job
         uses: actions/upload-artifact@v4
@@ -98,19 +96,19 @@ jobs:
             libssl-dev \
             pkg-config
 
+      - uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Build frontend dist for Tauri context
         run: |
-          npm --prefix apps/web ci
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -154,22 +152,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Start full compose stack
         run: |
@@ -189,7 +185,7 @@ jobs:
       - name: Run Web App Playwright E2E tests
         env:
           PLAYWRIGHT_BASE_URL: http://localhost:8080
-        run: npm --prefix apps/web run test:e2e
+        run: pnpm --filter kanegrowth-web run test:e2e
 
       - name: Teardown compose stack
         if: always()
@@ -212,22 +208,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Download the prebuilt standalone bundle
         uses: actions/download-artifact@v4
@@ -241,7 +235,7 @@ jobs:
       - name: Run every root Playwright suite (Desktop & Mobile)
         env:
           CI: 'true'
-        run: npm run test:e2e
+        run: pnpm run test:e2e
 
       - name: Upload Playwright report on failure
         if: failure()

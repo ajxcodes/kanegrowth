@@ -8,10 +8,9 @@ step leaves the release in draft instead of publishing a partial artifact set.
 ## 1. Version bump
 
 1. Edit **only** the root `VERSION` record (`client=x.y.z`). Never hand-edit derived manifests.
-2. Run `npm run version:sync` to derive both `package.json` files, both lockfiles,
-   `tauri.conf.json`, the component `Cargo.toml` files, the `Cargo.lock` entries and the Android
-   `versionName` fallback.
-3. Run `npm run version:check`; it must exit 0.
+2. Run `pnpm run version:sync` to derive both `package.json` files, `tauri.conf.json`, the
+   component `Cargo.toml` files, the `Cargo.lock` entries and the Android `versionName` fallback.
+3. Run `pnpm run version:check`; it must exit 0.
 4. Commit `VERSION` and the synced files together.
 
 ## 2. Required secrets and the signing policy
