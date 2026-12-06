@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/pwa-192.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="KaneGrowth — Building wealth from good habits at home. Personal finance tracker for households and individuals." />
+    <meta name="theme-color" content="#0e1512" />
+    <!--
+      KaneGrowth defaults to dark theme and supports light theme. Declaring color-scheme here -
+      before any CSS loads - lets the browser paint the initial canvas, form controls and native
+      scrollbars without a flash on load. `:root` tokens in index.css back this up for the parsed
+      document. This is also the only lever that reaches OS-rendered <select> popups (V8).
+    -->
+    <meta name="color-scheme" content="dark light" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!--
+      Strict CSP for the web app (S16, SEC-18) - a second line of defense against injected
+      script even if something upstream got past output-encoding. `connect-src` uses
+      VITE_API_ORIGIN (scheme+host+port only, no path - unlike VITE_API_URL, which includes
+      `/api/v1`) so it matches every path CSP's connect-src actually needs to allow, not just
+      one of them: XHR/fetch calls under the API base path, and the bare-origin reachability
+      probe in `src/offline/reachability.ts`.
+      `frame-src 'self' blob:` lets the in-app receipt viewer (BUG-25) render a PDF receipt in an
+      <iframe> off an ephemeral `URL.createObjectURL` blob - used by the desktop build, where
+      `window.open` is a no-op. blob: URLs only reference data the page itself created.
+      Issue #60: the four keyless public FX hosts below are exact `connect-src` entries for the
+      automatic exchange-rate provider chain. Keep them in step with
+      `src-tauri/tauri.conf.json` and `src/adapters/fx/*`'s default endpoints; a self-hoster who
+      overrides `VITE_FX_*` must add their own HTTPS host here too.
+      Issue #77: the Android Settings > Updates card checks GitHub Releases for sideloaded
+      APKs at https://api.github.com, so that exact host is admitted below as well - keep it
+      in step with `src-tauri/tauri.conf.json` (Tauri enforces the intersection of the two
+      `connect-src` policies).
+      `frame-ancestors` has no effect via a <meta> tag (CSP spec) - a real deployment must also
+      send it (or X-Frame-Options) as an HTTP response header at the hosting/reverse-proxy layer.
+      The shipped apps/web/nginx.conf does this (CSP `frame-ancestors 'none'` +
+      X-Frame-Options: DENY, plus nosniff / Referrer-Policy / HSTS); a non-nginx host must
+      replicate those headers - see docs/developers/guides/deployment.md "Security headers".
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' %VITE_API_ORIGIN% https://api.frankfurter.dev https://open.er-api.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://api.github.com; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; object-src 'none'"
+    />
+    <title>KaneGrowth — Building wealth from good habits at home</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/app/main.tsx"></script>
+  </body>
+</html>

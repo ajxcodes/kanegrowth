@@ -1,0 +1,21 @@
+{
+  "name": "kanegrowth",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "dev": "pnpm --filter kanegrowth-web run dev",
+    "version:sync": "node apps/web/scripts/version.mjs sync",
+    "version:check": "node apps/web/scripts/version.mjs check",
+    "lint": "pnpm --filter kanegrowth-web run lint",
+    "typecheck": "pnpm --filter kanegrowth-web run typecheck",
+    "test": "pnpm --filter kanegrowth-web run test",
+    "build": "pnpm --filter kanegrowth-web run build:standalone",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  }
+}

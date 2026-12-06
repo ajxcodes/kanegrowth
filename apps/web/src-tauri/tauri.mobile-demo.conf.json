@@ -1,0 +1,5 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm --filter kanegrowth-web run build:mobile:demo"
+  }
+}

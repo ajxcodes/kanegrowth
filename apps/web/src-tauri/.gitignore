@@ -1,0 +1,12 @@
+/target/
+# Tauri regenerates the ACL/capability schemas; they are build output, not source input.
+/gen/schemas
+
+# The Android native project is committed. The iOS project is generated on the macOS CI runner
+# (and locally by `tauri ios init`), so its build output and Pods stay ignored.
+gen/android/keystore.properties
+gen/android/.gradle/
+gen/android/app/build/
+gen/apple/build/
+gen/apple/Pods/
+gen/apple/**/xcuserdata/

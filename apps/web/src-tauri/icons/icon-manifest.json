@@ -1,0 +1,60 @@
+{
+  "sourcePath": "apps/web/public/icons/kanegrowth_logo_gold_green_transparent.png",
+  "sourceSha256": "4234949c43f1468a71b7cb7b88bce5bcc4d860c5b2b9aae5876884f3788a1295",
+  "icons": {
+    "icons/128x128.png": {
+      "fileSha256": "cc5705ba17733e02642f57e3c8bccec49553f1ea798b614af731c5996491f8cd",
+      "width": 128,
+      "height": 128,
+      "rawRgbaSha256": "a48d082c955cdffb81476bdf082d60139378309d0e44f085263a65694cc44372",
+      "meanRgb": [
+        174,
+        154,
+        107
+      ],
+      "opaqueRatio": 0.11853
+    },
+    "icons/128x128@2x.png": {
+      "fileSha256": "e0f2a73ffe304f42f14727120ba8fe2e8443a9fabde4f4a5ce8c2c308c80dcbf",
+      "width": 256,
+      "height": 256,
+      "rawRgbaSha256": "e15557533a0baa04d63691d3909dac95fa5048561b9ad99c38ec7f1d240ce071",
+      "meanRgb": [
+        174,
+        154,
+        107
+      ],
+      "opaqueRatio": 0.118866
+    },
+    "icons/32x32.png": {
+      "fileSha256": "f655fed55855c634a20075ead9228e868b7e8aabc338a9ef73feda29634bfd15",
+      "width": 32,
+      "height": 32,
+      "rawRgbaSha256": "955ead1facde1e8fc1f51a5760ca09e4ef13cf4e478ea0eef8a7cea88296b83b",
+      "meanRgb": [
+        173,
+        151,
+        103
+      ],
+      "opaqueRatio": 0.123047
+    },
+    "icons/icon.icns": {
+      "fileSha256": "35d1a94e440cbaf0089b6f091885623855e54aab520f1c03af2f8e7ec523f959"
+    },
+    "icons/icon.ico": {
+      "fileSha256": "5cf73ef71d1f4731f34fddf8d3b06aa386a157992101bab09f2bf34dedfea2c8"
+    },
+    "icons/icon.png": {
+      "fileSha256": "78732ba3a2d42af3d06813a5023662da478b4bae17c01fc905527b40d8d37879",
+      "width": 512,
+      "height": 512,
+      "rawRgbaSha256": "66b4933ce7c1b6670218867cc6d253fa9d885315c8cd70f57ccd4ed64bee4883",
+      "meanRgb": [
+        173,
+        153,
+        105
+      ],
+      "opaqueRatio": 0.118908
+    }
+  }
+}
