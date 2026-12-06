@@ -16,7 +16,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm --prefix apps/web run preview -- --host 127.0.0.1 --port 4173 --strictPort',
+    command: 'pnpm --filter kanegrowth-web run preview --host 127.0.0.1 --port 4173 --strictPort',
     url: 'http://127.0.0.1:4173',
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

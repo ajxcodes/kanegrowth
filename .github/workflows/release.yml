@@ -236,12 +236,14 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v6
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install Linux bundle dependencies
         if: runner.os == 'Linux'
@@ -255,7 +257,7 @@ jobs:
             rpm
 
       - name: Install frontend dependencies
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -381,7 +383,7 @@ jobs:
             Where-Object { $_.Extension -in '.msi', '.exe' })
           if ($signed.Count -eq 0) { throw 'no signed MSI/NSIS installer to re-sign' }
           foreach ($file in $signed) {
-            npm --prefix apps/web run tauri -- signer sign $file.FullName
+            pnpm --filter kanegrowth-web run tauri signer sign $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "signer sign failed for $($file.Name)" }
             gh release upload $env:RELEASE_TAG "$($file.FullName).sig" --clobber
             if ($LASTEXITCODE -ne 0) { throw "uploading $($file.Name).sig failed" }
@@ -414,11 +416,13 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - uses: actions/setup-java@v4
         with:
@@ -489,7 +493,7 @@ jobs:
           echo "$RUNNER_TEMP/ndk-binutils" >> "$GITHUB_PATH"
 
       - name: Install frontend dependencies
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Provision the upload keystore
         id: signing
@@ -506,7 +510,7 @@ jobs:
           node src-tauri/scripts/prepare-android-signing.mjs "${ARGS[@]}"
 
       - name: Build the Android APK and AAB
-        run: npm --prefix apps/web run tauri:android -- build --ci
+        run: pnpm --filter kanegrowth-web run tauri:android build --ci
 
       - name: Stage the universal APK and the AAB
         env:
@@ -581,12 +585,15 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
 
+      - uses: pnpm/action-setup@v6
+        if: needs.prepare.outputs.ios_mode != 'unavailable'
+
       - uses: actions/setup-node@v4
         if: needs.prepare.outputs.ios_mode != 'unavailable'
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Select Xcode 27.2
         if: needs.prepare.outputs.ios_mode != 'unavailable'
@@ -607,7 +614,7 @@ jobs:
 
       - name: Install frontend dependencies
         if: needs.prepare.outputs.ios_mode != 'unavailable'
-        run: npm --prefix apps/web ci
+        run: pnpm install --frozen-lockfile
 
       - name: Assert the bundle identifier is valid for Xcode
         if: needs.prepare.outputs.ios_mode != 'unavailable'
@@ -626,7 +633,7 @@ jobs:
         if: needs.prepare.outputs.ios_mode != 'unavailable'
         run: |
           for attempt in 1 2 3; do
-            if npm --prefix apps/web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -672,11 +679,11 @@ jobs:
 
       - name: Build the ad-hoc IPA
         if: needs.prepare.outputs.ios_mode == 'adhoc'
-        run: npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method ad-hoc --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios build --target aarch64 --export-method ad-hoc --ci
 
       - name: Build the App Store IPA
         if: needs.prepare.outputs.ios_mode == 'testflight'
-        run: npm --prefix apps/web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios build --target aarch64 --export-method app-store-connect --ci
 
       # An IPA is only ever accepted signed: verify the signature and the clean release version
       # before any upload or attachment.

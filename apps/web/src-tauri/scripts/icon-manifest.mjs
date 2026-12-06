@@ -3,7 +3,7 @@
 //
 // `bundleIcons.test.ts` reads the manifest and re-computes every value, so the icons cannot drift
 // away from the gold/green source logo without failing the suite. Run with `--write` after
-// regenerating the bundle icons (`npm run tauri:icon`); the test never writes.
+// regenerating the bundle icons (`pnpm --filter kanegrowth-web run tauri:icon`); the test never writes.
 //
 // Only 8-bit RGBA, non-interlaced PNGs are supported - which is what Tauri's icon pipeline emits
 // for this project. Everything else (`.icns`, `.ico`) is pinned by file hash only.

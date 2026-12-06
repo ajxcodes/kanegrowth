@@ -84,4 +84,4 @@ done
 curl -fsS http://localhost:8080/health >/dev/null
 
 # The apps/web Playwright project drives the compose stack through the same origin.
-(cd apps/web && PLAYWRIGHT_BASE_URL=http://localhost:8080 npx playwright test version.spec.ts)
+PLAYWRIGHT_BASE_URL=http://localhost:8080 pnpm --filter kanegrowth-web run test:e2e version.spec.ts

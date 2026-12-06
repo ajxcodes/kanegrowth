@@ -27,15 +27,7 @@ const CONSUMERS: Array<{ path: string; mutate: (text: string) => string }> = [
         mutate: (text) => text.replace('"version": "0.1.0"', '"version": "9.9.9"'),
     },
     {
-        path: 'package-lock.json',
-        mutate: (text) => text.replace('"version": "0.1.0"', '"version": "9.9.9"'),
-    },
-    {
         path: 'apps/web/package.json',
-        mutate: (text) => text.replace('"version": "0.1.0"', '"version": "9.9.9"'),
-    },
-    {
-        path: 'apps/web/package-lock.json',
         mutate: (text) => text.replace('"version": "0.1.0"', '"version": "9.9.9"'),
     },
     {

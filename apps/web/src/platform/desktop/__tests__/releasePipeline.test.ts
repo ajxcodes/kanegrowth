@@ -3,6 +3,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+import { resolvedVersions } from '../../../test/pnpmLockfile'
+
 /**
  * TR-18..TR-25 - pin the release pipeline's structure. These read the committed workflow files
  * as text (the same approach `releaseSigning.test.ts` already uses) so a refactor cannot quietly
@@ -163,21 +165,24 @@ describe('release pipeline', () => {
     })
 
     it('the npm Tauri packages share a major/minor with their Rust crates', () => {
-        const lock = JSON.parse(read('apps/web/package-lock.json')) as {
-            packages: Record<string, { version?: string }>
-        }
+        const lock = read('pnpm-lock.yaml')
         const crates = cargoLockVersions(read('Cargo.lock'))
 
         for (const [pkg, crate] of Object.entries(TAURI_PACKAGE_CRATES)) {
-            const npmVersion = lock.packages[`node_modules/@tauri-apps/${pkg}`]?.version
+            const npmVersions = resolvedVersions(lock, `@tauri-apps/${pkg}`)
             const crateVersion = crates.get(crate)
 
-            expect(npmVersion, `@tauri-apps/${pkg} is missing from package-lock.json`).toBeDefined()
-            expect(crateVersion, `${crate} is missing from Cargo.lock`).toBeDefined()
             expect(
-                majorMinor(npmVersion as string),
-                `@tauri-apps/${pkg} ${npmVersion} must match ${crate} ${crateVersion}`,
-            ).toBe(majorMinor(crateVersion as string))
+                npmVersions.length,
+                `@tauri-apps/${pkg} is missing from pnpm-lock.yaml`,
+            ).toBeGreaterThan(0)
+            expect(crateVersion, `${crate} is missing from Cargo.lock`).toBeDefined()
+            for (const npmVersion of npmVersions) {
+                expect(
+                    majorMinor(npmVersion),
+                    `@tauri-apps/${pkg} ${npmVersion} must match ${crate} ${crateVersion}`,
+                ).toBe(majorMinor(crateVersion as string))
+            }
         }
     })
 

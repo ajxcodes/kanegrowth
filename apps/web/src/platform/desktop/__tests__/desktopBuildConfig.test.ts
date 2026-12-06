@@ -28,8 +28,8 @@ describe('Desktop build sets VITE_LOCAL_FIRST=true (D4)', () => {
 
     it('tauri.conf.json runs the desktop-mode scripts, not the plain web ones', () => {
         const config = JSON.parse(readSource('src-tauri/tauri.conf.json'))
-        expect(config.build.beforeDevCommand).toBe('npm run dev:desktop')
-        expect(config.build.beforeBuildCommand).toBe('npm run build:desktop')
+        expect(config.build.beforeDevCommand).toBe('pnpm --filter kanegrowth-web run dev:desktop')
+        expect(config.build.beforeBuildCommand).toBe('pnpm --filter kanegrowth-web run build:desktop')
     })
 
     it('.env.desktop sets VITE_LOCAL_FIRST=true', () => {

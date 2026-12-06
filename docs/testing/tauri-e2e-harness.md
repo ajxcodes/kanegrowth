@@ -19,11 +19,11 @@ flows. Keep Playwright for webview-only UI coverage where it remains useful.
   a small `selenium-webdriver`/wdio runner) driving the built Tauri app.
 - **What it covers:** real app launch, native window, Tauri IPC-backed flows, navigation, local data
   CRUD smoke, lock/unlock smoke, and (server-paired row) auth/sync/workspace/receipts smoke.
-- **Prerequisites:** built desktop binary (`npm --prefix apps/web run tauri:build` or debug build),
+- **Prerequisites:** built desktop binary (`pnpm --filter kanegrowth-web run tauri:build` or debug build),
   `tauri-driver` installed (`cargo install tauri-driver`), and a WebDriver-capable runner.
   Linux CI requires WebKitWebDriver (`webkit2gtk-driver`) and a virtual display (`xvfb-run`).
-- **Entry point / command (planned):** `npm --prefix apps/web run test:e2e:tauri-desktop` for local
-  smoke; Linux CI smoke command: `xvfb-run -a npm --prefix apps/web run test:e2e:tauri-desktop`.
+- **Entry point / command (planned):** `pnpm --filter kanegrowth-web run test:e2e:tauri-desktop` for local
+  smoke; Linux CI smoke command: `xvfb-run -a pnpm --filter kanegrowth-web run test:e2e:tauri-desktop`.
   Until the scripted runner is wired, run the smoke checklist manually against a built binary.
 - **CI job name (planned, non-required):** `Tauri Desktop E2E Smoke` (and
   `Tauri Desktop E2E Smoke (Server)` for the server-paired row).

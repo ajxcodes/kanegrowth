@@ -153,12 +153,12 @@ describe('mobile workflow', () => {
 
         expect(ios).toContain(targets)
         expect(testflight).toContain(targets)
-        expect(ios.indexOf(simulatorSelect)).toBeLessThan(ios.indexOf('-- init --ci'))
-        expect(ios.indexOf(targets)).toBeLessThan(ios.indexOf('-- init --ci'))
+        expect(ios.indexOf(simulatorSelect)).toBeLessThan(ios.indexOf('init --ci'))
+        expect(ios.indexOf(targets)).toBeLessThan(ios.indexOf('init --ci'))
         expect(testflight.indexOf('sudo xcode-select -s /Applications/Xcode_27.2.app')).toBeLessThan(
-            testflight.indexOf('-- init --ci')
+            testflight.indexOf('init --ci')
         )
-        expect(testflight.indexOf(targets)).toBeLessThan(testflight.indexOf('-- init --ci'))
+        expect(testflight.indexOf(targets)).toBeLessThan(testflight.indexOf('init --ci'))
     })
 
     it('pins the simulator job to macos-15 and the upload job to xcode-27', () => {
@@ -205,7 +205,7 @@ describe('mobile workflow', () => {
         expect(ios).toContain('Assert the bundle identifier is valid for Xcode')
         expect(ios).toContain('not a valid Xcode bundle identifier')
         expect(ios.indexOf('Assert the bundle identifier is valid for Xcode')).toBeLessThan(
-            ios.indexOf('-- init --ci')
+            ios.indexOf('init --ci')
         )
     })
 

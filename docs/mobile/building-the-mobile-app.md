@@ -29,7 +29,7 @@ A fork PR without the signing secrets still builds, but the APK is unsigned.
 Automated native coverage is tracked in [`docs/testing/e2e-matrix.md`](../testing/e2e-matrix.md)
 (Tauri desktop/mobile rows). Desktop smoke uses **WebDriver + `tauri-driver`**; mobile smoke uses
 **Maestro** (Android emulator first, iOS simulator follow-up). Planned commands:
-`npm --prefix apps/web run test:e2e:tauri-desktop` (desktop) and
+`pnpm --filter kanegrowth-web run test:e2e:tauri-desktop` (desktop) and
 `maestro test apps/mobile-e2e/maestro/smoke-android.yaml` (Android). These jobs are non-required
 until stable; this document and the manual smoke checklist remain the fallback. See
 [`docs/testing/tauri-e2e-harness.md`](../testing/tauri-e2e-harness.md).
@@ -57,7 +57,7 @@ when it is.
 - Android SDK: `platforms;android-36`, `build-tools;36.0.0`, NDK `27.0.12077973`, platform-tools.
 - Rust targets: `aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux-android`,
   `x86_64-linux-android`.
-- Node 22+ and `npm --prefix apps/web ci`.
+- Node 22+ and `pnpm install`.
 
 On the maintainer's Linux host the toolchain is exported by:
 
@@ -74,14 +74,14 @@ binutils directory and adds `~/.cargo/bin`.
   the `xcode-27` runner while the simulator build uses Xcode 26.3 on `macos-15`.
 - Rust targets `aarch64-apple-ios-sim` (simulator) and `aarch64-apple-ios` (device). Install both
   before `init`; it resolves them via `cargo metadata`.
-- Node 22+ and `npm --prefix apps/web ci`.
+- Node 22+ and `pnpm install`.
 
 `tauri ios init` cannot run on Linux. On a Mac, generate the project once and build it:
 
 ```bash
-npm --prefix apps/web ci
-npm --prefix apps/web run tauri:ios -- init --ci
-npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign
+pnpm install
+pnpm --filter kanegrowth-web run tauri:ios init --ci
+pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign
 ```
 
 CI runs exactly the same `init --ci` and build steps for the simulator on `macos-15`, with Xcode
@@ -120,12 +120,12 @@ The first build compiles SQLCipher + OpenSSL and can take 10-20 minutes.
 
 | Command | What it does |
 |---|---|
-| `npm --prefix apps/web run build:mobile` | Vite bundle in `mobile` mode (mirrors `.env.desktop`) |
-| `npm --prefix apps/web run build:mobile:demo` | Vite bundle in `mobile-demo` mode (demo seed, no lock) |
-| `npm --prefix apps/web run tauri:android -- dev` | Run on an Android device/emulator |
-| `npm --prefix apps/web run tauri:android -- build` | Release APK + AAB |
-| `npm --prefix apps/web run tauri:ios -- dev` | Run on an iOS simulator/device |
-| `npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign` | Simulator `.app` |
+| `pnpm --filter kanegrowth-web run build:mobile` | Vite bundle in `mobile` mode (mirrors `.env.desktop`) |
+| `pnpm --filter kanegrowth-web run build:mobile:demo` | Vite bundle in `mobile-demo` mode (demo seed, no lock) |
+| `pnpm --filter kanegrowth-web run tauri:android dev` | Run on an Android device/emulator |
+| `pnpm --filter kanegrowth-web run tauri:android build` | Release APK + AAB |
+| `pnpm --filter kanegrowth-web run tauri:ios dev` | Run on an iOS simulator/device |
+| `pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign` | Simulator `.app` |
 | `./apps/web/scripts/build-android-debug.sh` | Debug APK with the full stamped version (no hand-exported environment) |
 
 `tauri:android` is implemented by `apps/web/scripts/tauri-android.mjs` (issue #50): it derives
@@ -138,12 +138,12 @@ allowed and the format is only defined through 2099 — see
 no hand-edited file changes.
 
 `tauri.android.conf.json` / `tauri.ios.conf.json` point `beforeBuildCommand` at
-`npm run build:mobile`, so a mobile build never runs the desktop entrypoint. The demo artefact is
-built with the extra config file:
+`pnpm --filter kanegrowth-web run build:mobile`, so a mobile build never runs the desktop
+entrypoint. The demo artefact is built with the extra config file:
 
 ```bash
-npm --prefix apps/web run tauri:android -- build --config src-tauri/tauri.mobile-demo.conf.json
-npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:android build --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
 ```
 
 ### Output paths

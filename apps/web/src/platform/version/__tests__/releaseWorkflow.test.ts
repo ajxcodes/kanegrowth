@@ -220,12 +220,12 @@ describe('CI discovers both version e2e suites without a VERSION path exclusion 
     it('the compose job runs the full web suite (including version.spec.ts) against the built stack', () => {
         const composeJob = ciWorkflow.split('\n  e2e:')[1]?.split('\n  e2e-standalone:')[0] ?? ''
         expect(composeJob).toContain('docker compose up -d --build')
-        expect(composeJob).toContain('npm --prefix apps/web run test:e2e')
+        expect(composeJob).toContain('pnpm --filter kanegrowth-web run test:e2e')
     })
 
     it('the standalone job runs every root suite on Desktop and Mobile without spec filters', () => {
         const standaloneJob = ciWorkflow.split('\n  e2e-standalone:')[1]?.split('\n  container-build:')[0] ?? ''
-        expect(standaloneJob).toContain('run: npm run test:e2e')
+        expect(standaloneJob).toContain('run: pnpm run test:e2e')
         expect(standaloneJob).not.toContain('spec.ts')
     })
 
@@ -240,10 +240,10 @@ describe('CI discovers both version e2e suites without a VERSION path exclusion 
 
 describe('required quality and deprecation documentation remains wired (TR-22)', () => {
     it('CI retains the lint, typecheck, frontend, rust, build and container gates', () => {
-        expect(ciWorkflow).toContain('npm run version:check')
-        expect(ciWorkflow).toContain('run: npm run lint')
-        expect(ciWorkflow).toContain('run: npm run typecheck')
-        expect(ciWorkflow).toContain('run: npm run test')
+        expect(ciWorkflow).toContain('pnpm run version:check')
+        expect(ciWorkflow).toContain('run: pnpm run lint')
+        expect(ciWorkflow).toContain('run: pnpm run typecheck')
+        expect(ciWorkflow).toContain('run: pnpm run test')
         expect(ciWorkflow).toContain('cargo test --workspace')
         expect(ciWorkflow).toContain('docker build -t kanegrowth:ci .')
         expect(ciWorkflow).toContain('docker build --target api-runtime -t kanegrowth-api:ci .')

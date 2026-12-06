@@ -13,8 +13,8 @@ and `maestro test apps/mobile-e2e/maestro/smoke-ios.yaml`. Until then, this manu
 fallback. See [`docs/testing/tauri-e2e-harness.md`](../testing/tauri-e2e-harness.md) for the decision.
 
 ```bash
-npm --prefix apps/web run tauri:android -- build --debug --config src-tauri/tauri.mobile-demo.conf.json
-npm --prefix apps/web run tauri:ios -- build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:android build --debug --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
 ```
 
 `tauri android build` defaults to a **release** APK, and a release APK is not debuggable, so

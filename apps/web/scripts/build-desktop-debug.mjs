@@ -185,7 +185,7 @@ console.log(
 )
 
 mkdirSync(join(repoRoot, 'target'), { recursive: true })
-if (!existsSync(tauriBin)) fail(`Tauri CLI not found at ${tauriBin}; run npm install in apps/web`)
+if (!existsSync(tauriBin)) fail(`Tauri CLI not found at ${tauriBin}; run pnpm install from the repo root`)
 
 const childEnv = {
     ...process.env,

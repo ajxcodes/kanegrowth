@@ -1,5 +1,6 @@
-// Issue #50: replaces the internals of the `tauri:android` npm script while preserving its public
-// CLI shape (`npm run tauri:android -- build --apk --debug --target aarch64`). The wrapper derives
+// Issue #50: replaces the internals of the `tauri:android` script while preserving its public
+// CLI shape (`pnpm --filter kanegrowth-web run tauri:android build --apk --debug --target aarch64`).
+// The wrapper derives
 // `versionName` from the root `VERSION` record - clean semver for release builds, the full
 // `client+channel.shortSha.yyyymmdd` stamp for debug builds - and allocates a strictly increasing
 // `yyMMddNN` `versionCode` (see `scripts/version.mjs`). Both values are written to a temporary
@@ -45,6 +46,9 @@ const resolveBuildTime = () => {
 }
 
 const args = process.argv.slice(2)
+// pnpm v12 forwards a script delimiter (`--`) as a literal argv token; strip it so
+// `tauri android -- build ...` never reaches the CLI (Clap rejects the stray `--`).
+if (args[0] === '--') args.shift()
 const isDev = args[0] === 'dev'
 const isDebug = !isDev && args.includes('--debug')
 let channel
@@ -128,7 +132,7 @@ console.log(
 )
 
 const tauriBin = join(appRoot, 'node_modules', '.bin', 'tauri')
-if (!existsSync(tauriBin)) fail(`Tauri CLI not found at ${tauriBin}; run npm install in apps/web`)
+if (!existsSync(tauriBin)) fail(`Tauri CLI not found at ${tauriBin}; run pnpm install from the repo root`)
 
 // `build` and `dev` take the merged config; other subcommands (init, icon) pass through unchanged.
 const passthrough = !(args[0] === 'build' || isDev)

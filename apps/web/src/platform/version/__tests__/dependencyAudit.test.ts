@@ -3,8 +3,10 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+import { resolvedVersions } from '../../../test/pnpmLockfile'
+
 /**
- * TR-1..TR-4, issue #82 - the dependency audit is a living record. The web lockfile, the Rust
+ * TR-1..TR-4, issue #82 - the dependency audit is a living record. The pnpm lockfile, the Rust
  * lockfile and the audit document must agree with each other, so a stale lockfile or a missing
  * accepted-risk note fails the unit suite instead of waiting for the next manual audit.
  */
@@ -40,17 +42,9 @@ const LAST_VULNERABLE: Record<string, string> = {
     vite: '6.4.3',
 }
 
-interface LockfilePackage {
-    version?: string
-}
-
 interface CargoPackage {
     name: string
     version: string
-}
-
-const webLock = JSON.parse(read('apps/web/package-lock.json')) as {
-    packages: Record<string, LockfilePackage | undefined>
 }
 
 const cargoPackages: CargoPackage[] = read('Cargo.lock')
@@ -63,20 +57,14 @@ const cargoPackages: CargoPackage[] = read('Cargo.lock')
 
 describe('production dependency audit record (issue #82)', () => {
     it('resolves every production web dependency past its recorded advisory range', () => {
+        const lock = read('pnpm-lock.yaml')
         for (const [name, lastVulnerable] of Object.entries(LAST_VULNERABLE)) {
-            const entries = Object.entries(webLock.packages).filter(
-                ([path]) =>
-                    path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`),
-            )
-            expect(
-                entries.length,
-                `apps/web/package-lock.json has no node_modules/${name} entry`,
-            ).toBeGreaterThan(0)
-            for (const [path, entry] of entries) {
-                expect(entry, `${path} has no resolved version`).toBeDefined()
+            const versions = resolvedVersions(lock, name)
+            expect(versions.length, `pnpm-lock.yaml has no ${name} entry`).toBeGreaterThan(0)
+            for (const version of versions) {
                 expect(
-                    compareVersions(entry?.version ?? '0.0.0', lastVulnerable),
-                    `${path} must resolve past ${lastVulnerable} but is ${entry?.version}`,
+                    compareVersions(version, lastVulnerable),
+                    `${name}@${version} must resolve past ${lastVulnerable}`,
                 ).toBeGreaterThan(0)
             }
         }

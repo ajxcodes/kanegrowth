@@ -1,6 +1,6 @@
 {
   "build": {
-    "beforeBuildCommand": "npm run build:mobile"
+    "beforeBuildCommand": "pnpm --filter kanegrowth-web run build:mobile"
   },
   "bundle": {
     "createUpdaterArtifacts": false,
