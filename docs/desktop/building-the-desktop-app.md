@@ -59,7 +59,7 @@ target/release/bundle/nsis/
 Build one format while iterating:
 
 ```bash
-pnpm --filter kanegrowth-web run tauri -- build --bundles deb
+pnpm --filter kanegrowth-web run tauri build --bundles deb
 ```
 
 ## Debug builds and version stamping (issue #50)

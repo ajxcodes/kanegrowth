@@ -198,7 +198,7 @@ jobs:
         run: node src-tauri/scripts/prepare-android-signing.mjs --github-output "$GITHUB_OUTPUT"
 
       - name: Build the Android APK and AAB
-        run: pnpm --filter kanegrowth-web run tauri:android -- build --ci
+        run: pnpm --filter kanegrowth-web run tauri:android build --ci
 
       - name: Stage the Android artifacts
         run: |
@@ -284,7 +284,7 @@ jobs:
       - name: Generate the iOS project
         run: |
           for attempt in 1 2 3; do
-            if pnpm --filter kanegrowth-web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -294,7 +294,7 @@ jobs:
           exit 1
 
       - name: Build the simulator app
-        run: pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64-sim --no-sign --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign --ci
 
       - name: Stage and zip the simulator app
         run: |
@@ -391,7 +391,7 @@ jobs:
       - name: Generate the iOS project
         run: |
           for attempt in 1 2 3; do
-            if pnpm --filter kanegrowth-web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -454,7 +454,7 @@ jobs:
         run: |
           # The pinned tauri-cli only accepts aarch64 | aarch64-sim | x86_64 for `--target`;
           # `aarch64` is the device triple (Rust's aarch64-apple-ios).
-          pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+          pnpm --filter kanegrowth-web run tauri:ios build --target aarch64 --export-method app-store-connect --ci
 
       - name: Upload to TestFlight
         run: |

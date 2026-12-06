@@ -35,7 +35,7 @@ describe('mobile build configuration', () => {
         expect(pkg.scripts['build:mobile']).toBe('vite build --mode mobile')
         expect(pkg.scripts['build:mobile:demo']).toBe('vite build --mode mobile-demo')
         // Issue #50: the wrapper derives versionName/versionCode from the root VERSION record
-        // while keeping the same public CLI shape (`pnpm --filter kanegrowth-web run tauri:android -- build ...`).
+        // while keeping the same public CLI shape (`pnpm --filter kanegrowth-web run tauri:android build ...`).
         expect(pkg.scripts['tauri:android']).toBe('node scripts/tauri-android.mjs')
         expect(pkg.scripts['tauri:ios']).toBe('tauri ios')
         expect(tauri.build.beforeBuildCommand).toBe('pnpm --filter kanegrowth-web run build:desktop')

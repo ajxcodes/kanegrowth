@@ -80,8 +80,8 @@ binutils directory and adds `~/.cargo/bin`.
 
 ```bash
 pnpm install
-pnpm --filter kanegrowth-web run tauri:ios -- init --ci
-pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64-sim --no-sign
+pnpm --filter kanegrowth-web run tauri:ios init --ci
+pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign
 ```
 
 CI runs exactly the same `init --ci` and build steps for the simulator on `macos-15`, with Xcode
@@ -122,10 +122,10 @@ The first build compiles SQLCipher + OpenSSL and can take 10-20 minutes.
 |---|---|
 | `pnpm --filter kanegrowth-web run build:mobile` | Vite bundle in `mobile` mode (mirrors `.env.desktop`) |
 | `pnpm --filter kanegrowth-web run build:mobile:demo` | Vite bundle in `mobile-demo` mode (demo seed, no lock) |
-| `pnpm --filter kanegrowth-web run tauri:android -- dev` | Run on an Android device/emulator |
-| `pnpm --filter kanegrowth-web run tauri:android -- build` | Release APK + AAB |
-| `pnpm --filter kanegrowth-web run tauri:ios -- dev` | Run on an iOS simulator/device |
-| `pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64-sim --no-sign` | Simulator `.app` |
+| `pnpm --filter kanegrowth-web run tauri:android dev` | Run on an Android device/emulator |
+| `pnpm --filter kanegrowth-web run tauri:android build` | Release APK + AAB |
+| `pnpm --filter kanegrowth-web run tauri:ios dev` | Run on an iOS simulator/device |
+| `pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign` | Simulator `.app` |
 | `./apps/web/scripts/build-android-debug.sh` | Debug APK with the full stamped version (no hand-exported environment) |
 
 `tauri:android` is implemented by `apps/web/scripts/tauri-android.mjs` (issue #50): it derives
@@ -142,8 +142,8 @@ no hand-edited file changes.
 entrypoint. The demo artefact is built with the extra config file:
 
 ```bash
-pnpm --filter kanegrowth-web run tauri:android -- build --config src-tauri/tauri.mobile-demo.conf.json
-pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:android build --config src-tauri/tauri.mobile-demo.conf.json
+pnpm --filter kanegrowth-web run tauri:ios build --target aarch64-sim --no-sign --config src-tauri/tauri.mobile-demo.conf.json
 ```
 
 ### Output paths

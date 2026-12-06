@@ -383,7 +383,7 @@ jobs:
             Where-Object { $_.Extension -in '.msi', '.exe' })
           if ($signed.Count -eq 0) { throw 'no signed MSI/NSIS installer to re-sign' }
           foreach ($file in $signed) {
-            pnpm --filter kanegrowth-web run tauri -- signer sign $file.FullName
+            pnpm --filter kanegrowth-web run tauri signer sign $file.FullName
             if ($LASTEXITCODE -ne 0) { throw "signer sign failed for $($file.Name)" }
             gh release upload $env:RELEASE_TAG "$($file.FullName).sig" --clobber
             if ($LASTEXITCODE -ne 0) { throw "uploading $($file.Name).sig failed" }
@@ -510,7 +510,7 @@ jobs:
           node src-tauri/scripts/prepare-android-signing.mjs "${ARGS[@]}"
 
       - name: Build the Android APK and AAB
-        run: pnpm --filter kanegrowth-web run tauri:android -- build --ci
+        run: pnpm --filter kanegrowth-web run tauri:android build --ci
 
       - name: Stage the universal APK and the AAB
         env:
@@ -633,7 +633,7 @@ jobs:
         if: needs.prepare.outputs.ios_mode != 'unavailable'
         run: |
           for attempt in 1 2 3; do
-            if pnpm --filter kanegrowth-web run tauri:ios -- init --ci; then
+            if pnpm --filter kanegrowth-web run tauri:ios init --ci; then
               exit 0
             fi
             echo "tauri ios init failed on attempt ${attempt}/3; retrying in $((attempt * 15))s" >&2
@@ -679,11 +679,11 @@ jobs:
 
       - name: Build the ad-hoc IPA
         if: needs.prepare.outputs.ios_mode == 'adhoc'
-        run: pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64 --export-method ad-hoc --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios build --target aarch64 --export-method ad-hoc --ci
 
       - name: Build the App Store IPA
         if: needs.prepare.outputs.ios_mode == 'testflight'
-        run: pnpm --filter kanegrowth-web run tauri:ios -- build --target aarch64 --export-method app-store-connect --ci
+        run: pnpm --filter kanegrowth-web run tauri:ios build --target aarch64 --export-method app-store-connect --ci
 
       # An IPA is only ever accepted signed: verify the signature and the clean release version
       # before any upload or attachment.
