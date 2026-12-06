@@ -29,6 +29,8 @@ on:
 
 permissions:
   contents: write
+  # SignPath downloads the unsigned Windows installers from a workflow artifact.
+  actions: read
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -52,6 +54,8 @@ jobs:
       sequence: ${{ steps.sequence.outputs.sequence }}
       macos_signed: ${{ steps.signing.outputs.macos_signed }}
       windows_signed: ${{ steps.signing.outputs.windows_signed }}
+      windows_provider: ${{ steps.signing.outputs.windows_provider }}
+      linux_signed: ${{ steps.signing.outputs.linux_signed }}
       updater_signed: ${{ steps.signing.outputs.updater_signed }}
       android_signed: ${{ steps.signing.outputs.android_signed }}
       ios_mode: ${{ steps.signing.outputs.ios_mode }}
@@ -101,10 +105,11 @@ jobs:
           RELEASE_ID="$(gh release view "$RELEASE_TAG" --json databaseId -q .databaseId)"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
-      # One detector for all five component states. The policy is `signed` when the 12 required
+      # One detector for the six component states. The policy is `signed` when the 12 required
       # macOS/Windows/Android secrets are complete, `preview` when none is configured (the status
       # then records android=preview-signed) and `blocked` - naming every missing variable - for a
-      # mixed or partial set unless a dispatch explicitly allows or requires a decision.
+      # mixed or partial set unless a dispatch explicitly allows or requires a decision. Windows
+      # accepts either SignPath Foundation or the legacy .pfx pair; Linux GPG is optional.
       - name: Detect signing credentials
         id: signing
         env:
@@ -116,6 +121,12 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -255,7 +266,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Import Windows code-signing certificate
-        if: runner.os == 'Windows' && needs.prepare.outputs.windows_signed == 'true'
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'pfx'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -287,7 +298,94 @@ jobs:
           uploadUpdaterJson: false
           updaterJsonPreferNsis: true
           uploadUpdaterSignatures: true
-          args: ${{ matrix.args }} ${{ needs.prepare.outputs.updater_signed != 'true' && '--config src-tauri/tauri.unsigned.conf.json' || '' }}
+          args: ${{ matrix.args }} ${{ (needs.prepare.outputs.updater_signed != 'true' || (runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath')) && '--config src-tauri/tauri.unsigned.conf.json' || '' }}
+
+      # Linux packages are GPG-signed after bundling: detached .asc for deb/AppImage/rpm plus an
+      # embedded rpm signature. Without LINUX_GPG_PRIVATE_KEY the script is a no-op and the
+      # status file honestly records linux=unsigned.
+      - name: Sign the Linux packages
+        if: runner.os == 'Linux' && needs.prepare.outputs.linux_signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/linux-assets"
+          mkdir -p "$ASSETS"
+          gh release download "$RELEASE_TAG" --dir "$ASSETS" \
+            --pattern '*.deb' --pattern '*.rpm' --pattern '*.AppImage'
+          node apps/web/src-tauri/scripts/sign-linux-artifacts.mjs --assets-dir "$ASSETS"
+          gh release upload "$RELEASE_TAG" "$ASSETS"/*.asc "$ASSETS"/*.rpm --clobber
+
+      # SignPath Foundation signs the MSI/NSIS installers with a key held in its HSM. The signed
+      # installers replace the unsigned ones on the draft, and the updater .sig files are
+      # regenerated because Authenticode changed the installer bytes.
+      - name: Collect the Windows installers for SignPath
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'windows-unsigned'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download $env:RELEASE_TAG --dir $dir --pattern '*.msi' --pattern '*-setup.exe'
+          $files = @(Get-ChildItem $dir -File)
+          if ($files.Count -eq 0) { throw 'no Windows installers were downloaded for SignPath' }
+          $files | ForEach-Object { Write-Output $_.Name }
+
+      - name: Upload the Windows installers for SignPath
+        id: windows-unsigned-artifact
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kanegrowth-windows-unsigned
+          path: ${{ runner.temp }}/windows-unsigned/*
+          if-no-files-found: error
+
+      - name: Sign the Windows installers with SignPath
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.windows-unsigned-artifact.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/windows-signed
+
+      - name: Upload the signed Windows installers
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $signed = @(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'windows-signed') -File)
+          if ($signed.Count -eq 0) { throw 'SignPath produced no signed installers' }
+          foreach ($file in $signed) {
+            gh release upload $env:RELEASE_TAG $file.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "uploading $($file.Name) failed" }
+          }
+
+      - name: Regenerate the Windows updater signatures
+        if: runner.os == 'Windows' && needs.prepare.outputs.windows_provider == 'signpath' && needs.prepare.outputs.updater_signed == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signed = @(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'windows-signed') -File |
+            Where-Object { $_.Extension -in '.msi', '.exe' })
+          if ($signed.Count -eq 0) { throw 'no signed MSI/NSIS installer to re-sign' }
+          foreach ($file in $signed) {
+            npm --prefix apps/web run tauri -- signer sign $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signer sign failed for $($file.Name)" }
+            gh release upload $env:RELEASE_TAG "$($file.FullName).sig" --clobber
+            if ($LASTEXITCODE -ne 0) { throw "uploading $($file.Name).sig failed" }
+          }
 
   android:
     name: Android release APK and AAB
@@ -740,19 +838,25 @@ jobs:
       - name: Stage the complete release asset set
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LINUX_SIGNED: ${{ needs.prepare.outputs.linux_signed }}
         run: |
           set -euo pipefail
           ASSETS="$RUNNER_TEMP/release-assets"
           mkdir -p "$ASSETS"
           gh release download "$RELEASE_TAG" --dir "$ASSETS"
           # A re-run can leave a previous APK/IPA and the generated manifests on the draft.
-          rm -f "$ASSETS/SHA256SUMS.txt" "$ASSETS/latest.json" "$ASSETS/SIGNING-STATUS.txt"
+          rm -f "$ASSETS/SHA256SUMS.txt" "$ASSETS/SHA256SUMS.txt.asc" "$ASSETS/latest.json" "$ASSETS/SIGNING-STATUS.txt"
           rm -f "$ASSETS"/*.apk "$ASSETS"/*.ipa
           cp "$RUNNER_TEMP"/mobile/android/*.apk "$ASSETS"/
           if [ -d "$RUNNER_TEMP/mobile/ios" ]; then
             cp "$RUNNER_TEMP"/mobile/ios/*.ipa "$ASSETS"/ 2>/dev/null || true
           fi
           cp "$RUNNER_TEMP/manifests/SIGNING-STATUS.txt" "$ASSETS/SIGNING-STATUS.txt"
+          # The public key is an ordinary checksummed asset, so it must be staged before the
+          # checksums are generated (the signature over them is generated afterwards).
+          if [ "$LINUX_SIGNED" = "true" ]; then
+            cp keys/linux-release-key.asc "$ASSETS/KaneGrowth-linux-release-key.asc"
+          fi
 
       - name: Build latest.json
         if: needs.prepare.outputs.updater_signed == 'true'
@@ -771,7 +875,22 @@ jobs:
             --from-dir "$RUNNER_TEMP/release-assets" \
             --out "$RUNNER_TEMP/release-assets/SHA256SUMS.txt"
 
+      # SHA256SUMS.txt.asc signs the checksum file and is therefore excluded from its coverage.
+      - name: Sign the checksum manifest
+        if: needs.prepare.outputs.linux_signed == 'true'
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          node apps/web/src-tauri/scripts/sign-linux-artifacts.mjs \
+            --assets-dir "$RUNNER_TEMP/release-assets" \
+            --mode checksums \
+            --public-key keys/linux-release-key.asc
+
       - name: Verify the complete release
+        env:
+          LINUX_SIGNED: ${{ needs.prepare.outputs.linux_signed }}
         run: |
           set -euo pipefail
           ASSETS="$RUNNER_TEMP/release-assets"
@@ -779,6 +898,7 @@ jobs:
           ARGS+=(--require-android)
           if [ "$STRICT" = "true" ]; then ARGS+=(--require-android-signed); fi
           if [ "$IOS_MODE" = "adhoc" ]; then ARGS+=(--require-ipa); fi
+          if [ "$LINUX_SIGNED" = "true" ]; then ARGS+=(--require-linux-signed); fi
           if [ "$UPDATER_SIGNED" = "true" ]; then
             ARGS+=(--latest "$ASSETS/latest.json" --expect-updaters)
           fi
@@ -796,6 +916,9 @@ jobs:
           set -euo pipefail
           ASSETS="$RUNNER_TEMP/release-assets"
           FILES=("$ASSETS/SHA256SUMS.txt" "$ASSETS/SIGNING-STATUS.txt")
+          for extra in "$ASSETS/SHA256SUMS.txt.asc" "$ASSETS/KaneGrowth-linux-release-key.asc"; do
+            if [ -e "$extra" ]; then FILES+=("$extra"); fi
+          done
           for apk in "$ASSETS"/*.apk; do
             if [ -e "$apk" ]; then FILES+=("$apk"); fi
           done

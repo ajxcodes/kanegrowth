@@ -7,9 +7,10 @@ partial set fails the release while it is still a draft (see
 [Signing policy](#signing-policy)). `SIGNING-STATUS.txt` records the honest state of every
 component (see [Signing status](#signing-status)).
 
-Signing is performed at build time by Tauri, `apps/web/src-tauri/scripts/sign-windows.ps1` and
-`apps/web/src-tauri/scripts/prepare-android-signing.mjs`; nothing in this repository contains a
-private key or certificate.
+Signing is performed at build time by Tauri, `apps/web/src-tauri/scripts/sign-windows.ps1`,
+`apps/web/src-tauri/scripts/sign-linux-artifacts.mjs` and
+`apps/web/src-tauri/scripts/prepare-android-signing.mjs`, or by the SignPath Foundation action
+for Windows installers; nothing in this repository contains a private key or certificate.
 
 ## Required GitHub Actions secrets
 
@@ -21,8 +22,11 @@ private key or certificate.
 | `APPLE_ID` | macOS | Apple ID used by notarization. |
 | `APPLE_PASSWORD` | macOS | App-specific password for that Apple ID. |
 | `APPLE_TEAM_ID` | macOS | Apple Developer team identifier. |
-| `WINDOWS_CERTIFICATE` | Windows | Base64 of the code-signing `.pfx`. |
+| `WINDOWS_CERTIFICATE` | Windows | Base64 of the code-signing `.pfx` (legacy provider). |
 | `WINDOWS_CERTIFICATE_PASSWORD` | Windows | Password for that `.pfx`. |
+| `SIGNPATH_API_TOKEN` | Windows | SignPath Foundation API token (preferred provider). |
+| `LINUX_GPG_PRIVATE_KEY` | Linux | Armored GPG private key that signs the Linux packages. |
+| `LINUX_GPG_PASSPHRASE` | Linux | Passphrase for that key, when it has one. |
 | `TAURI_SIGNING_PRIVATE_KEY` | updater | Minisign private key that signs updater artifacts. |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | updater | Password for the minisign key (empty when generated without one). |
 | `ANDROID_KEYSTORE_BASE64` | Android | Base64 of the long-lived release/Play upload `.jks`. |
@@ -38,6 +42,10 @@ private key or certificate.
 
 `WINDOWS_CERTIFICATE_THUMBPRINT` is not a secret: the Windows build job imports the PFX and
 exports the certificate thumbprint to the job environment so `sign-windows.ps1` can select it.
+
+SignPath Foundation is configured with repository **variables** (not secrets) next to the
+`SIGNPATH_API_TOKEN` secret: `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and
+`SIGNPATH_SIGNING_POLICY_SLUG`. See [Windows: SignPath Foundation](#windows-signpath-foundation).
 
 ## Signing policy
 
@@ -56,7 +64,9 @@ and classifies the required macOS, Windows and Android groups:
 | any group partially configured | false | true | `blocked` |
 | any group partially configured | true | any | `blocked` |
 
-The updater and iOS secrets are optional and are recorded honestly.
+The updater, Linux and iOS secrets are optional and are recorded honestly. Windows has two
+providers - SignPath Foundation (preferred) or the legacy `.pfx` pair - and either complete group
+satisfies the Windows requirement; a half-configured provider is blocked like any partial group.
 
 A preview is safe by construction: `publish` only un-drafts and marks `latest` when
 `strict=true`, so an unsigned run can never become the public release. Its Android APK is still
@@ -100,6 +110,53 @@ fork without them builds an unsigned macOS bundle instead of failing.
 
 Without `WINDOWS_CERTIFICATE_THUMBPRINT` the script prints an `UNSIGNED` warning and exits 0,
 which is what produces the unsigned Windows fallback.
+
+### Windows: SignPath Foundation
+
+[SignPath Foundation](https://signpath.org) provides free OV-level code signing for
+OSI-licensed open-source projects. KaneGrowth is AGPL-3.0-or-later and therefore
+license-eligible, but acceptance is discretionary: apply, and each release is approved by a
+SignPath approver.
+
+1. Apply at signpath.org and register this repository as a Foundation project.
+2. Store the API token as the `SIGNPATH_API_TOKEN` secret and the organization id, project
+   slug and signing policy slug as the `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and
+   `SIGNPATH_SIGNING_POLICY_SLUG` repository variables.
+3. When all four are present, `prepare` sets `windows_provider=signpath`. The Windows leg
+   builds with `--config src-tauri/tauri.unsigned.conf.json`, uploads the unsigned MSI/NSIS
+   installers as a workflow artifact, submits them to
+   `signpath/github-action-submit-signing-request@v3`, and re-uploads the signed files to the
+   draft. SignPath holds the key in its HSM; there is no certificate secret for this path.
+4. Authenticode changes the installer bytes, so the updater `.sig` files are regenerated with
+   `tauri signer sign` for each signed installer before `latest.json` is built.
+
+The `.pfx` path stays as the fallback: with no complete SignPath group but a complete
+`WINDOWS_CERTIFICATE`/`WINDOWS_CERTIFICATE_PASSWORD` pair, `windows_provider=pfx` and the
+existing import + `sign-windows.ps1` flow runs unchanged. With neither, Windows stays honestly
+unsigned.
+
+## Linux: GPG package signatures
+
+Linux package trust is GPG-based and free: no certificate authority is involved. The release
+key lives in `LINUX_GPG_PRIVATE_KEY` (and `LINUX_GPG_PASSPHRASE` when protected); only its public
+half is committed as `keys/linux-release-key.asc` (see [keys/README.md](../../keys/README.md)).
+
+After the Linux leg bundles `deb`, `rpm` and `AppImage`, `sign-linux-artifacts.mjs`:
+
+1. imports the key into a throwaway `GNUPGHOME` (removed afterwards; the key never touches the
+   repository or the runner's keyring);
+2. embeds a signature in every rpm with `rpm --addsign` and then writes an armored detached
+   `<artifact>.asc` for every `.deb`, `.rpm` and `.AppImage`;
+3. verifies every detached signature and the embedded rpm signature before re-uploading the
+   signed rpms and `.asc` files to the draft.
+
+`publish` then signs `SHA256SUMS.txt` into `SHA256SUMS.txt.asc` and verifies every artifact
+signature against the committed public key. Without `LINUX_GPG_PRIVATE_KEY` the script is a
+no-op: the release still builds, no Linux signature is attached, and `SIGNING-STATUS.txt`
+records `linux=unsigned reason=...`.
+
+The Apple platforms are the only paid path (Apple Developer Program); Linux and Windows have a
+free signing route.
 
 ## Updater signing key
 
@@ -164,21 +221,26 @@ one tag. The job never passes `--no-sign`; an unsigned IPA is never published.
 
 ## Signing status
 
-`SIGNING-STATUS.txt` is attached to every release with exactly five component lines:
+`SIGNING-STATUS.txt` is attached to every release with exactly six component lines in the order
+`macos`, `windows`, `linux`, `updater`, `android`, `ios`:
 
 ```
 macos=signed
-windows=unsigned reason=WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD are not configured
+windows=unsigned reason=WINDOWS_CERTIFICATE and WINDOWS_CERTIFICATE_PASSWORD are not configured; SignPath is not configured either
+linux=unsigned reason=LINUX_GPG_PRIVATE_KEY is not configured; Linux packages are unsigned
 updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled
 android=unsigned reason=ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are not configured
 ios=unavailable reason=IOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD and IOS_MOBILE_PROVISION are not configured
 ```
 
-`ios=adhoc` and `ios=testflight` are available states and carry no reason. In preview mode the
-Android line is `android=preview-signed reason=<missing names>; signed with an ephemeral preview
-key, not for production`. Every `unsigned`, `unavailable` or `preview-signed` value names the
-missing secret names, and the verifier rejects a value without `reason=`. A preview is still a real
-release; it is simply not silently presented as signed.
+A signed Windows line names its provider: `windows=signed provider=signpath` or
+`windows=signed provider=pfx` (SignPath wins when both are configured). `linux=signed` appears
+when the GPG key is configured. `ios=adhoc` and `ios=testflight` are available states and carry
+no reason. In preview mode the Android line is
+`android=preview-signed reason=<missing names>; signed with an ephemeral preview key, not for
+production`. Every `unsigned`, `unavailable` or `preview-signed` value names the missing secret
+names, and the verifier rejects a value without `reason=`. A preview is still a real release; it
+is simply not silently presented as signed.
 
 ## Verifying a published release
 
@@ -195,6 +257,16 @@ Windows (PowerShell):
 ```powershell
 Get-AuthenticodeSignature .\KaneGrowth_0.1.0_x64_en-US.msi |
   Format-List Status, StatusMessage, SignerCertificate
+```
+
+Linux:
+
+```bash
+gpg --import KaneGrowth-linux-release-key.asc
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+gpg --verify KaneGrowth_0.1.0_amd64.deb.asc KaneGrowth_0.1.0_amd64.deb
+rpm --import KaneGrowth-linux-release-key.asc
+rpm --checksig KaneGrowth-0.1.0-1.x86_64.rpm
 ```
 
 Updater artifacts:

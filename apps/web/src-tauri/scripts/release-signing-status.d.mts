@@ -1,6 +1,16 @@
-export type SigningGroup = 'macos' | 'windows' | 'updater' | 'android' | 'ios' | 'testflight'
+export type SigningGroup =
+    | 'macos'
+    | 'windows'
+    | 'signpath'
+    | 'linux'
+    | 'updater'
+    | 'android'
+    | 'ios'
+    | 'testflight'
 
 export type IosMode = 'testflight' | 'adhoc' | 'unavailable'
+
+export type WindowsProvider = 'signpath' | 'pfx' | null
 
 export const SECRET_GROUPS: Record<SigningGroup, readonly string[]>
 
@@ -9,6 +19,12 @@ export const REQUIRED_ON_TAG: readonly Array<'macos' | 'windows' | 'android'>
 export interface SigningGroupState {
     ok: boolean
     missing: string[]
+    partial: boolean
+}
+
+export interface WindowsState extends SigningGroupState {
+    provider: WindowsProvider
+    signpathMissing: string[]
 }
 
 export interface IosState {
@@ -19,7 +35,8 @@ export interface IosState {
 
 export interface SigningState {
     macos: SigningGroupState
-    windows: SigningGroupState
+    windows: WindowsState
+    linux: SigningGroupState
     updater: SigningGroupState
     android: SigningGroupState
     ios: IosState

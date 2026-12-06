@@ -53,12 +53,16 @@ TestFlight upload, so a tag can never produce a second Release.
    here, names every missing variable and leaves the draft unpublished. A dispatch can force a
    decision with `allow_unsigned: true` or `require_signed: true`.
 2. **build** runs a matrix:
-   - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`
+   - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`; with `LINUX_GPG_PRIVATE_KEY` configured the
+     packages are GPG-signed (detached `.asc` plus an embedded rpm signature) and re-uploaded.
    - `macos-15` → `aarch64` `.dmg`
    - `macos-15` → `x86_64` `.dmg` (cross-built on the arm64 `macos-15` host; the Rust matrix
      installs the `x86_64-apple-darwin` target. Use `macos-15-intel` if a native Intel host is
      required.)
    - `windows-latest` → `.msi`, NSIS `-setup.exe`
+     When SignPath Foundation is configured the MSI/NSIS installers are signed through its HSM
+     action and the updater `.sig` files are regenerated; otherwise the legacy `.pfx` path signs
+     them, or they stay unsigned.
    Each leg uploads its installers and updater `.sig` files to the draft.
 3. **android** builds a `KG_BUILD_CHANNEL=release` APK. A strict release signs it with the
    production keystore (`--require-signing`); a preview without Android secrets signs it with an
@@ -77,13 +81,15 @@ TestFlight upload, so a tag can never produce a second Release.
    - `latest.json` — updater manifest (only when updater signing is configured)
    - `SHA256SUMS.txt` — every asset by basename, including the APK and the IPA when present
 
-   `SIGNING-STATUS.txt` always has five component lines: `macos`, `windows`, `updater`, `android`
-   and `ios`. It then runs `verify-release.mjs` with `--require-android`, `--require-android-signed`
-   (strict) and `--require-ipa` (ad-hoc mode). Only if verification passes are the generated files
-   uploaded and, on a strict run, the release switched from draft to published
-   (`gh release edit --draft=false --latest`). A preview is verified the same way but stays a
-   draft and never moves the `latest` pointer. `publish` depends on every desktop, Android, iOS
-   and Android-smoke leg, so a failed mobile leg leaves the release in draft.
+   `SIGNING-STATUS.txt` always has six component lines: `macos`, `windows`, `linux`, `updater`,
+   `android` and `ios`. When Linux packages are signed it also generates
+   `SHA256SUMS.txt.asc` and publishes the Linux public key. It then runs `verify-release.mjs`
+   with `--require-android`, `--require-android-signed` (strict), `--require-ipa` (ad-hoc mode)
+   and `--require-linux-signed` (when Linux signing is configured). Only if verification passes
+   are the generated files uploaded and, on a strict run, the release switched from draft to
+   published (`gh release edit --draft=false --latest`). A preview is verified the same way but
+   stays a draft and never moves the `latest` pointer. `publish` depends on every desktop,
+   Android, iOS and Android-smoke leg, so a failed mobile leg leaves the release in draft.
 7. **smoke-linux** downloads the published `.deb`, installs the previous release if one exists,
    upgrades in place, asserts the installed version increased, and extracts the `.AppImage`.
 
@@ -102,10 +108,11 @@ node apps/web/src-tauri/scripts/verify-release.mjs \
   --require-android --require-android-signed --expect-updaters
 ```
 
-Add `--require-ipa` when the release carries an ad-hoc IPA. The five `SIGNING-STATUS.txt` lines
-(`macos=`, `windows=`, `updater=`, `android=`, `ios=`) record every component; an unsigned or
-unavailable value always carries `reason=` with the missing secret names. The verifier rejects a
-missing APK/IPA, an AAB on the release and an IPA/status mismatch.
+Add `--require-ipa` when the release carries an ad-hoc IPA and `--require-linux-signed` when
+Linux signing is configured. The six `SIGNING-STATUS.txt` lines (`macos=`, `windows=`, `linux=`,
+`updater=`, `android=`, `ios=`) record every component; an unsigned or unavailable value always
+carries `reason=` with the missing secret names. The verifier rejects a missing APK/IPA, an AAB
+on the release, an IPA/status mismatch and Linux signatures that disagree with the status.
 
 Cross-platform fresh-install/upgrade checks are documented in the issue's manual smoke protocol:
 `dpkg -i` in an Ubuntu container, `hdiutil`/`spctl` on macOS, and `msiexec`/Authenticode on Windows.

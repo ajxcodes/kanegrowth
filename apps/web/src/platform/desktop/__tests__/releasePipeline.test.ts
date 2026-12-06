@@ -194,4 +194,21 @@ describe('release pipeline', () => {
             expect(checklist).toContain(needle)
         }
     })
+
+    it('release.yml signs Linux packages with GPG and Windows installers through SignPath', () => {
+        expect(releaseWorkflow).toContain('sign-linux-artifacts.mjs')
+        expect(releaseWorkflow).toContain('LINUX_GPG_PRIVATE_KEY')
+        expect(releaseWorkflow).toContain('signpath/github-action-submit-signing-request@v3')
+        expect(releaseWorkflow).toContain('SIGNPATH_API_TOKEN')
+        expect(releaseWorkflow).toContain("needs.prepare.outputs.windows_provider == 'pfx'")
+        expect(releaseWorkflow).toContain('signer sign')
+    })
+
+    it('publish signs the checksum manifest and requires Linux signatures before publishing', () => {
+        const publish = jobSection(releaseWorkflow, 'publish')
+
+        expect(publish).toContain('SHA256SUMS.txt.asc')
+        expect(publish).toContain('--require-linux-signed')
+        expect(publish).toContain('KaneGrowth-linux-release-key.asc')
+    })
 })

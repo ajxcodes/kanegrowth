@@ -9,6 +9,10 @@
 //   - anything in between -> blocked, unless `--allow-unsigned` explicitly asks for a preview.
 // `--require-signed` always forces the strict policy, even when no secret exists.
 //
+// Windows has two providers: SignPath Foundation (four secrets) wins over the legacy `.pfx`
+// pair when both are configured. Linux GPG signing and the updater are optional and never strict
+// blockers.
+//
 // The rendered status file is uploaded as a workflow artifact so the `publish` job never needs
 // the signing secrets again. Never logs secret values: only the names of the missing variables.
 //
@@ -30,6 +34,13 @@ export const SECRET_GROUPS = {
         'APPLE_TEAM_ID',
     ],
     windows: ['WINDOWS_CERTIFICATE', 'WINDOWS_CERTIFICATE_PASSWORD'],
+    signpath: [
+        'SIGNPATH_API_TOKEN',
+        'SIGNPATH_ORGANIZATION_ID',
+        'SIGNPATH_PROJECT_SLUG',
+        'SIGNPATH_SIGNING_POLICY_SLUG',
+    ],
+    linux: ['LINUX_GPG_PRIVATE_KEY'],
     updater: ['TAURI_SIGNING_PRIVATE_KEY'],
     android: [
         'ANDROID_KEYSTORE_BASE64',
@@ -51,7 +62,11 @@ export function missingSecrets(env, group) {
 }
 
 /**
- * Detects the state of each signing group.
+ * Detects the state of each signing group as `{ ok, missing, partial }`.
+ *
+ * Windows is special: it is `ok` through either the SignPath Foundation group or the legacy
+ * `.pfx` pair (SignPath wins when both are complete), and it is `partial` only when no provider
+ * is complete while one of them is half configured.
  *
  * `ios` is one of three mutually exclusive modes:
  *   - `unavailable` when any iOS signing secret is missing (nothing is built or attached);
@@ -59,12 +74,38 @@ export function missingSecrets(env, group) {
  *   - `adhoc` when the iOS signing group is complete but the App Store Connect trio is not.
  */
 export function detectSigningState(env = process.env) {
-    const macosMissing = missingSecrets(env, 'macos')
-    const windowsMissing = missingSecrets(env, 'windows')
-    const updaterMissing = missingSecrets(env, 'updater')
-    const androidMissing = missingSecrets(env, 'android')
+    const groupState = (group) => {
+        const missing = missingSecrets(env, group)
+        return {
+            ok: missing.length === 0,
+            missing,
+            partial: missing.length > 0 && missing.length < SECRET_GROUPS[group].length,
+        }
+    }
+
+    const macos = groupState('macos')
+    const linux = groupState('linux')
+    const updater = groupState('updater')
+    const android = groupState('android')
     const iosMissing = missingSecrets(env, 'ios')
     const testflightMissing = missingSecrets(env, 'testflight')
+
+    const pfxMissing = missingSecrets(env, 'windows')
+    const signpathMissing = missingSecrets(env, 'signpath')
+    let provider = null
+    if (signpathMissing.length === 0) provider = 'signpath'
+    else if (pfxMissing.length === 0) provider = 'pfx'
+    const windows = {
+        ok: provider !== null,
+        provider,
+        partial:
+            provider === null &&
+            ((pfxMissing.length > 0 && pfxMissing.length < SECRET_GROUPS.windows.length) ||
+                (signpathMissing.length > 0 &&
+                    signpathMissing.length < SECRET_GROUPS.signpath.length)),
+        missing: provider === null ? pfxMissing : [],
+        signpathMissing,
+    }
 
     let mode
     if (iosMissing.length > 0) mode = 'unavailable'
@@ -72,10 +113,11 @@ export function detectSigningState(env = process.env) {
     else mode = 'adhoc'
 
     return {
-        macos: { ok: macosMissing.length === 0, missing: macosMissing },
-        windows: { ok: windowsMissing.length === 0, missing: windowsMissing },
-        updater: { ok: updaterMissing.length === 0, missing: updaterMissing },
-        android: { ok: androidMissing.length === 0, missing: androidMissing },
+        macos,
+        windows,
+        linux,
+        updater,
+        android,
         ios: { mode, missing: iosMissing, testflightMissing },
     }
 }
@@ -108,11 +150,7 @@ export function classifySigningPolicy(
             reason: 'tagged release requires signed macOS, Windows and Android artifacts',
         }
     }
-    const partial = REQUIRED_ON_TAG.filter(
-        (group) =>
-            state[group].missing.length > 0 &&
-            state[group].missing.length < SECRET_GROUPS[group].length
-    )
+    const partial = REQUIRED_ON_TAG.filter((group) => state[group].partial)
     if (partial.length > 0) {
         return {
             mode: 'blocked',
@@ -143,15 +181,21 @@ const describeMissing = (names) => {
     return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are not configured`
 }
 
-/** Exactly five newline-terminated component lines; every unavailable/unsigned state carries a reason. */
+/**
+ * Exactly six newline-terminated component lines in the order `macos`, `windows`, `linux`,
+ * `updater`, `android`, `ios`; every unavailable/unsigned state carries a reason.
+ */
 export function renderSigningStatus(state, { preview = false } = {}) {
     const lines = [
         state.macos.ok
             ? 'macos=signed'
             : `macos=unsigned reason=${describeMissing(state.macos.missing)}`,
         state.windows.ok
-            ? 'windows=signed'
-            : `windows=unsigned reason=${describeMissing(state.windows.missing)}`,
+            ? `windows=signed provider=${state.windows.provider}`
+            : `windows=unsigned reason=${describeMissing(state.windows.missing)}; SignPath is not configured either`,
+        state.linux.ok
+            ? 'linux=signed'
+            : 'linux=unsigned reason=LINUX_GPG_PRIVATE_KEY is not configured; Linux packages are unsigned',
         state.updater.ok
             ? 'updater=signed'
             : 'updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled',
@@ -193,6 +237,8 @@ export function main(argv = process.argv.slice(2), env = process.env) {
                 [
                     `macos_signed=${state.macos.ok}`,
                     `windows_signed=${state.windows.ok}`,
+                    `windows_provider=${state.windows.provider ?? 'none'}`,
+                    `linux_signed=${state.linux.ok}`,
                     `updater_signed=${state.updater.ok}`,
                     `android_signed=${state.android.ok}`,
                     `ios_mode=${state.ios.mode}`,
