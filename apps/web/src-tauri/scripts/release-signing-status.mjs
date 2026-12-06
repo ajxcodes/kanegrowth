@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 // Detects which release-signing secret groups are configured and renders SIGNING-STATUS.txt.
 //
-// The release workflow runs this once in `prepare`, before any build: a tagged release is strict
-// (macOS, Windows and Android must be signed), while a `workflow_dispatch` run may opt into an
-// unsigned internal preview with `--allow-unsigned`. The rendered status file is uploaded as a
-// workflow artifact so the `publish` job never needs the signing secrets again.
+// The release workflow runs this once in `prepare`, before any build. The signing policy is
+// three-way:
+//   - every required group (macOS, Windows, Android) is configured -> a strict, signed release;
+//   - no required group is configured -> an automatic preview (unsigned desktop artifacts and an
+//     Android APK signed with an ephemeral preview key); it is never published;
+//   - anything in between -> blocked, unless `--allow-unsigned` explicitly asks for a preview.
+// `--require-signed` always forces the strict policy, even when no secret exists.
 //
-// Never logs secret values: only the names of the variables that are missing.
+// The rendered status file is uploaded as a workflow artifact so the `publish` job never needs
+// the signing secrets again. Never logs secret values: only the names of the missing variables.
 //
 // Usage:
-//   node release-signing-status.mjs detect [--allow-unsigned] --github-output <file>
-//   node release-signing-status.mjs render [--ios-mode <mode>] --out <file>
+//   node release-signing-status.mjs detect [--allow-unsigned] [--require-signed] --github-output <file>
+//   node release-signing-status.mjs render [--allow-unsigned] [--require-signed] [--ios-mode <mode>] --out <file>
 
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -81,6 +85,58 @@ export function collectStrictBlockers(state) {
     return REQUIRED_ON_TAG.flatMap((group) => state[group].missing)
 }
 
+/**
+ * The release signing policy for one detected state.
+ *
+ * - `signed` (strict) when every required group is complete - flags are ignored;
+ * - `blocked` (strict) for `requireSigned`, a partially configured group, or mixed groups
+ *   without an explicit `allowUnsigned`;
+ * - `preview` (not strict) when no required group is configured, or `allowUnsigned` overrides
+ *   a mixed state. A half-written secret set is a misconfiguration, never a policy choice.
+ */
+export function classifySigningPolicy(
+    state,
+    { allowUnsigned = false, requireSigned = false } = {}
+) {
+    const blockers = collectStrictBlockers(state)
+    if (blockers.length === 0) return { mode: 'signed', strict: true, blockers: [] }
+    if (requireSigned) {
+        return {
+            mode: 'blocked',
+            strict: true,
+            blockers,
+            reason: 'tagged release requires signed macOS, Windows and Android artifacts',
+        }
+    }
+    const partial = REQUIRED_ON_TAG.filter(
+        (group) =>
+            state[group].missing.length > 0 &&
+            state[group].missing.length < SECRET_GROUPS[group].length
+    )
+    if (partial.length > 0) {
+        return {
+            mode: 'blocked',
+            strict: true,
+            blockers,
+            reason: `partially configured signing group(s): ${partial.join(', ')}; complete them or remove the stray secrets`,
+        }
+    }
+    if (!allowUnsigned) {
+        const configured = REQUIRED_ON_TAG.filter(
+            (group) => state[group].missing.length < SECRET_GROUPS[group].length
+        )
+        if (configured.length > 0) {
+            return {
+                mode: 'blocked',
+                strict: true,
+                blockers,
+                reason: `some signing groups are configured (${configured.join(', ')}); dispatch with allow_unsigned: true for an explicit preview`,
+            }
+        }
+    }
+    return { mode: 'preview', strict: false, blockers }
+}
+
 const describeMissing = (names) => {
     if (names.length === 0) return 'the required secrets'
     if (names.length === 1) return `${names[0]} is not configured`
@@ -88,7 +144,7 @@ const describeMissing = (names) => {
 }
 
 /** Exactly five newline-terminated component lines; every unavailable/unsigned state carries a reason. */
-export function renderSigningStatus(state) {
+export function renderSigningStatus(state, { preview = false } = {}) {
     const lines = [
         state.macos.ok
             ? 'macos=signed'
@@ -101,7 +157,9 @@ export function renderSigningStatus(state) {
             : 'updater=unsigned reason=TAURI_SIGNING_PRIVATE_KEY is not configured; updater artifacts and latest.json are disabled',
         state.android.ok
             ? 'android=signed'
-            : `android=unsigned reason=${describeMissing(state.android.missing)}`,
+            : preview
+              ? `android=preview-signed reason=${describeMissing(state.android.missing)}; signed with an ephemeral preview key, not for production`
+              : `android=unsigned reason=${describeMissing(state.android.missing)}`,
         state.ios.mode === 'unavailable'
             ? `ios=unavailable reason=${describeMissing(state.ios.missing)}`
             : `ios=${state.ios.mode}`,
@@ -116,19 +174,19 @@ const argValue = (argv, flag) => {
 
 export function main(argv = process.argv.slice(2), env = process.env) {
     const [command, ...rest] = argv
+    const policyOptions = {
+        allowUnsigned: rest.includes('--allow-unsigned'),
+        requireSigned: rest.includes('--require-signed'),
+    }
 
     if (command === 'detect') {
-        const allowUnsigned = rest.includes('--allow-unsigned')
         const githubOutput = argValue(rest, '--github-output')
         const state = detectSigningState(env)
-        const blockers = collectStrictBlockers(state)
-        if (!allowUnsigned && blockers.length > 0) {
-            console.error(
-                `::error::tagged release requires signed macOS, Windows and Android artifacts; missing: ${blockers.join(', ')}`
-            )
+        const policy = classifySigningPolicy(state, policyOptions)
+        if (policy.mode === 'blocked') {
+            console.error(`::error::${policy.reason}; missing: ${policy.blockers.join(', ')}`)
             return 1
         }
-        const strict = !allowUnsigned
         if (githubOutput) {
             fs.appendFileSync(
                 githubOutput,
@@ -138,10 +196,12 @@ export function main(argv = process.argv.slice(2), env = process.env) {
                     `updater_signed=${state.updater.ok}`,
                     `android_signed=${state.android.ok}`,
                     `ios_mode=${state.ios.mode}`,
-                    `strict=${strict}`,
+                    `signing_mode=${policy.mode}`,
+                    `strict=${policy.strict}`,
                 ].join('\n') + '\n'
             )
         }
+        console.log(`signing-mode=${policy.mode}`)
         return 0
     }
 
@@ -153,8 +213,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
             return 2
         }
         const state = detectSigningState(env)
+        const policy = classifySigningPolicy(state, policyOptions)
         if (iosMode) state.ios.mode = iosMode
-        fs.writeFileSync(out, renderSigningStatus(state))
+        fs.writeFileSync(out, renderSigningStatus(state, { preview: policy.mode === 'preview' }))
         return 0
     }
 

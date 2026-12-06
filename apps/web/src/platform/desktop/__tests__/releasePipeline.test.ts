@@ -180,4 +180,18 @@ describe('release pipeline', () => {
             ).toBe(majorMinor(crateVersion as string))
         }
     })
+
+    it('documents the preview fallback and its draft-only policy', () => {
+        const checklist = read('docs/release-checklist.md')
+
+        for (const needle of [
+            'preview',
+            'draft',
+            'installable',
+            'require_signed',
+            '--require-android',
+        ]) {
+            expect(checklist).toContain(needle)
+        }
+    })
 })

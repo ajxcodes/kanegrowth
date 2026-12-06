@@ -222,4 +222,29 @@ describe('verify-release.mjs', () => {
         expect(result.status).toBe(1)
         expect(result.stderr).toContain('darwin-aarch64')
     })
+
+    it('rejects a preview-signed APK when the release requires a signed one', () => {
+        setStatus(
+            'macos=signed\nwindows=signed\nupdater=signed\n' +
+                'android=preview-signed reason=ephemeral preview key\n' +
+                'ios=unavailable reason=none\n'
+        )
+
+        const result = verify(['--require-android', '--require-android-signed'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('preview-signed')
+    })
+
+    it('requires a reason on a preview-signed status line', () => {
+        setStatus(
+            'macos=signed\nwindows=signed\nupdater=signed\nandroid=preview-signed\n' +
+                'ios=unavailable reason=none\n'
+        )
+
+        const result = verify(['--require-android'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('reason=')
+    })
 })

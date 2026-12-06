@@ -34,7 +34,33 @@ export function detectSigningState(env?: Record<string, string | undefined>): Si
 
 export function collectStrictBlockers(state: SigningState): string[]
 
-export function renderSigningStatus(state: SigningState): string
+export type SigningPolicyMode = 'signed' | 'preview' | 'blocked'
+
+export interface SigningPolicy {
+    mode: SigningPolicyMode
+    strict: boolean
+    blockers: string[]
+    reason?: string
+}
+
+export interface ClassifySigningPolicyOptions {
+    allowUnsigned?: boolean
+    requireSigned?: boolean
+}
+
+export function classifySigningPolicy(
+    state: SigningState,
+    options?: ClassifySigningPolicyOptions
+): SigningPolicy
+
+export interface RenderSigningStatusOptions {
+    preview?: boolean
+}
+
+export function renderSigningStatus(
+    state: SigningState,
+    options?: RenderSigningStatusOptions
+): string
 
 export function main(
     argv?: string[],

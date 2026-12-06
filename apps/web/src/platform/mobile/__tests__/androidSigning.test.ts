@@ -148,4 +148,66 @@ describe('Android signing provisioner', () => {
         // No RUNNER_TEMP (a local signed build): the OS temp dir, never the tracked tree.
         expect(fallback).toBe(path.resolve(os.tmpdir(), `kanegrowth-signing-${process.pid}`))
     })
+
+    it('provisions an installable preview keystore when production secrets are missing', () => {
+        const root = makeTemp()
+        const genDir = path.join(root, 'gen/android')
+        const tempDir = path.join(root, 'runner-temp')
+        const runKeytool = vi.fn().mockReturnValue({ status: 0, stderr: '' })
+
+        const result = prepareAndroidSigning({
+            env: {},
+            genDir,
+            tempDir,
+            preview: true,
+            runKeytool,
+        })
+
+        expect(result.preview).toBe(true)
+        expect(result.signed).toBe(false)
+        expect(runKeytool).toHaveBeenCalledTimes(1)
+        const [command, args] = runKeytool.mock.calls[0]
+        expect(command).toBe('keytool')
+        expect(args).toContain('-genkeypair')
+        expect(args).toContain('PKCS12')
+
+        const propertiesPath = result.propertiesPath as string
+        expect(fs.readFileSync(propertiesPath, 'utf8')).toContain('keyAlias=kanegrowth-preview')
+        expect(fs.statSync(propertiesPath).mode & 0o777).toBe(0o600)
+        expect((result.keystorePath as string).startsWith(genDir + path.sep)).toBe(false)
+    })
+
+    it('preview signing is opt-in and require-signing still wins', () => {
+        const root = makeTemp()
+        const genDir = path.join(root, 'gen/android')
+        const tempDir = path.join(root, 'runner-temp')
+        const out = path.join(root, 'github-output.txt')
+        const runKeytool = vi.fn().mockReturnValue({ status: 0, stderr: '' })
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        expect(main([], { ANDROID_SIGNING_GEN_DIR: genDir }, { runKeytool })).toBe(0)
+        expect(log).toHaveBeenCalledWith('android-signing=unconfigured')
+        expect(runKeytool).not.toHaveBeenCalled()
+        expect(fs.existsSync(path.join(genDir, 'keystore.properties'))).toBe(false)
+
+        expect(
+            main(
+                ['--require-signing', '--preview-signing'],
+                { ANDROID_SIGNING_GEN_DIR: genDir },
+                { runKeytool }
+            )
+        ).toBe(1)
+        expect(runKeytool).not.toHaveBeenCalled()
+        expect(fs.existsSync(path.join(genDir, 'keystore.properties'))).toBe(false)
+
+        expect(
+            main(
+                ['--preview-signing', '--github-output', out],
+                { ANDROID_SIGNING_GEN_DIR: genDir, RUNNER_TEMP: tempDir },
+                { runKeytool }
+            )
+        ).toBe(0)
+        expect(fs.readFileSync(out, 'utf8')).toContain('mode=preview')
+    })
 })

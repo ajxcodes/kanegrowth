@@ -173,13 +173,21 @@ when present and applies the `release` signing config; without it, local release
 unsigned. For a local signed build, copy `gen/android/keystore.properties.example` to
 `gen/android/keystore.properties` and fill in the four values.
 
-A tagged release is strict: `release.yml` passes `--require-signing`, so a tag without the four
-`ANDROID_KEYSTORE_*` secrets fails and names them instead of publishing an uninstallable APK. The
-release page carries `KaneGrowth_<version>_universal.apk`; the AAB stays a `kanegrowth-android-aab`
-workflow artifact and is never a release asset. `apksigner verify` and an install-over
-(`adb install -r` from the previous release) are asserted before publishing. A `workflow_dispatch`
-release may set `allow_unsigned: true` for an internal preview, which records `android=unsigned`
-in `SIGNING-STATUS.txt`.
+A release with all four `ANDROID_KEYSTORE_*` secrets is strict: `release.yml` passes
+`--require-signing`, so a partially configured keystore fails and names the missing variables
+instead of publishing an uninstallable APK. The release page carries
+`KaneGrowth_<version>_universal.apk`; the AAB stays a `kanegrowth-android-aab` workflow artifact
+and is never a release asset. `apksigner verify` and an install-over (`adb install -r` from the
+previous release) are asserted before publishing.
+
+With no Android production secrets the release selects preview mode: `release.yml` passes
+`--preview-signing`, which generates an ephemeral PKCS12 key (`CN=KaneGrowth Preview`, alias
+`kanegrowth-preview`) in the runner temp dir and writes `keystore.properties` for it. The APK is
+`KaneGrowth_<version>_universal-preview.apk`: installable, but explicitly not production-signed
+(`SIGNING-STATUS.txt` records `android=preview-signed`). The preview key changes every run, so
+uninstall any previous build before installing it. A `workflow_dispatch` may force the decision
+with `allow_unsigned: true` (preview when auto mode is blocked) or `require_signed: true`
+(strict even with no secrets).
 
 ## iOS release modes
 

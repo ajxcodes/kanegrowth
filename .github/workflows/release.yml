@@ -14,7 +14,12 @@ on:
         required: true
         type: string
       allow_unsigned:
-        description: 'Publish an internal unsigned preview instead of failing the strict tag policy'
+        description: 'Force a preview release when auto mode is blocked (mixed or partial signing secrets)'
+        required: false
+        type: boolean
+        default: false
+      require_signed:
+        description: 'Require a fully signed release even when no signing secrets are configured'
         required: false
         type: boolean
         default: false
@@ -37,9 +42,10 @@ jobs:
     name: Prepare draft release
     runs-on: ubuntu-latest
     env:
-      # Empty on a tag push, so a tag is strict by default and only an explicit dispatch can opt
-      # into an unsigned internal preview.
+      # Auto mode: zero required secrets selects a preview, a complete set selects a signed
+      # release and anything in between is blocked. The dispatch inputs force either decision.
       ALLOW_UNSIGNED: ${{ github.event.inputs.allow_unsigned || 'false' }}
+      REQUIRE_SIGNED: ${{ github.event.inputs.require_signed || 'false' }}
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
       version: ${{ steps.version.outputs.client }}
@@ -49,6 +55,7 @@ jobs:
       updater_signed: ${{ steps.signing.outputs.updater_signed }}
       android_signed: ${{ steps.signing.outputs.android_signed }}
       ios_mode: ${{ steps.signing.outputs.ios_mode }}
+      signing_mode: ${{ steps.signing.outputs.signing_mode }}
       strict: ${{ steps.signing.outputs.strict }}
     steps:
       - name: Checkout the release tag
@@ -94,8 +101,10 @@ jobs:
           RELEASE_ID="$(gh release view "$RELEASE_TAG" --json databaseId -q .databaseId)"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
-      # One detector for all five component states. A strict (tagged) run without the 12 required
-      # macOS/Windows/Android secrets stops here and names every missing variable.
+      # One detector for all five component states. The policy is `signed` when the 12 required
+      # macOS/Windows/Android secrets are complete, `preview` when none is configured (the status
+      # then records android=preview-signed) and `blocked` - naming every missing variable - for a
+      # mixed or partial set unless a dispatch explicitly allows or requires a decision.
       - name: Detect signing credentials
         id: signing
         env:
@@ -122,10 +131,11 @@ jobs:
           set -euo pipefail
           FLAGS=()
           if [ "$ALLOW_UNSIGNED" = "true" ]; then FLAGS+=(--allow-unsigned); fi
+          if [ "$REQUIRE_SIGNED" = "true" ]; then FLAGS+=(--require-signed); fi
           node apps/web/src-tauri/scripts/release-signing-status.mjs detect \
             --github-output "$GITHUB_OUTPUT" "${FLAGS[@]}"
           node apps/web/src-tauri/scripts/release-signing-status.mjs render \
-            --out "$RUNNER_TEMP/SIGNING-STATUS.txt"
+            --out "$RUNNER_TEMP/SIGNING-STATUS.txt" "${FLAGS[@]}"
 
       - name: Upload the signing status
         uses: actions/upload-artifact@v4
@@ -133,6 +143,26 @@ jobs:
           name: kanegrowth-signing-status
           path: ${{ runner.temp }}/SIGNING-STATUS.txt
           if-no-files-found: error
+
+      - name: Summarize the signing policy
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.signing_mode }}
+          STRICT: ${{ steps.signing.outputs.strict }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Release signing policy"
+            echo ""
+            echo "- mode: \`$SIGNING_MODE\`"
+            echo "- strict: \`$STRICT\`"
+            if [ "$STRICT" != "true" ]; then
+              echo "- preview run: the release stays a draft and is never marked latest"
+            fi
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/SIGNING-STATUS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Compute the UTC date key
         id: date
@@ -276,6 +306,9 @@ jobs:
       KG_BUILD_CHANNEL: release
       CLIENT_VERSION: ${{ needs.prepare.outputs.version }}
       ANDROID_REQUIRE_SIGNING: ${{ needs.prepare.outputs.strict }}
+      # A preview with no production Android key still ships an installable APK, signed with an
+      # ephemeral preview key that changes every run.
+      ANDROID_PREVIEW_SIGNING: ${{ needs.prepare.outputs.signing_mode == 'preview' && needs.prepare.outputs.android_signed != 'true' }}
     steps:
       - name: Checkout the release tag
         uses: actions/checkout@v4
@@ -369,12 +402,17 @@ jobs:
           if [ "$ANDROID_REQUIRE_SIGNING" = "true" ]; then
             ARGS+=(--require-signing)
           fi
+          if [ "$ANDROID_PREVIEW_SIGNING" = "true" ]; then
+            ARGS+=(--preview-signing)
+          fi
           node src-tauri/scripts/prepare-android-signing.mjs "${ARGS[@]}"
 
       - name: Build the Android APK and AAB
         run: npm --prefix apps/web run tauri:android -- build --ci
 
       - name: Stage the universal APK and the AAB
+        env:
+          ANDROID_SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
           APK="$(find apps/web/src-tauri/gen/android/app/build/outputs/apk -name 'app-universal-release.apk' -print -quit)"
@@ -382,22 +420,29 @@ jobs:
             APK="$(find apps/web/src-tauri/gen/android/app/build/outputs/apk -path '*release*' -name '*.apk' -print -quit)"
           fi
           test -n "$APK"
+          SUFFIX=""
+          if [ "$ANDROID_SIGNING_MODE" = "preview" ]; then
+            SUFFIX="-preview"
+          fi
           mkdir -p dist/mobile/android
-          cp "$APK" "dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+          cp "$APK" "dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal${SUFFIX}.apk"
           find apps/web/src-tauri/gen/android/app/build/outputs/bundle -name '*.aab' -exec cp {} dist/mobile/android/ \;
           ls -l dist/mobile/android
 
       - name: Assert the clean release version
         run: |
           set -euo pipefail
-          APK="dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+          APK="$(find dist/mobile/android -name 'KaneGrowth_*.apk' -print -quit)"
+          test -n "$APK"
           NAME="$(aapt dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)"
           test "$NAME" = "$CLIENT_VERSION"
           case "$NAME" in *+*) echo "::error::tagged APK carries a debug stamp: $NAME"; exit 1 ;; esac
 
+      # Every attached APK is signed: production key in a signed release, ephemeral preview key
+      # in a preview. An unsigned APK must never reach the artifact.
       - name: Verify the APK signature
-        if: steps.signing.outputs.signed == 'true'
-        run: apksigner verify --print-certs "dist/mobile/android/KaneGrowth_${CLIENT_VERSION}_universal.apk"
+        if: steps.signing.outputs.mode != 'none'
+        run: apksigner verify --print-certs "$(find dist/mobile/android -name 'KaneGrowth_*.apk' -print -quit)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -605,6 +650,7 @@ jobs:
       # The first signed release has no previous APK; the job records that honestly and installs the
       # current APK, establishing the key every later release's install-over check compares against.
       - name: Download the previous published APK
+        if: needs.prepare.outputs.android_signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -616,6 +662,9 @@ jobs:
             gh release download "$PREV_TAG" --pattern '*.apk' --dir "$RUNNER_TEMP/mobile/previous" || true
           fi
 
+      # Every APK is signed (production or preview), so the signature, the install and the version
+      # check always run. Only a production-signed APK has a stable signer worth comparing against
+      # the previous release; the ephemeral preview key changes every run.
       - name: Verify the signer and install over the previous build
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -625,25 +674,26 @@ jobs:
             set -euo pipefail
             export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
             export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort | tail -1):$PATH"
-            if [ "$ANDROID_SIGNED" != "true" ]; then
-              echo "unsigned preview: the APK is not signed, install-over comparison skipped"
-              exit 0
-            fi
             CURRENT="$(find "$RUNNER_TEMP/mobile/android" -name '*.apk' -print -quit)"
             test -n "$CURRENT"
-            CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
-            test -n "$CURRENT_SIGNER"
-            PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit || true)"
-            if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
-              PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
-              if [ -n "$PREVIOUS_SIGNER" ]; then
-                test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"
-                adb install "$PREVIOUS"
+            apksigner verify --print-certs "$CURRENT"
+            if [ "$ANDROID_SIGNED" = "true" ]; then
+              CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+              test -n "$CURRENT_SIGNER"
+              PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit || true)"
+              if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
+                PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+                if [ -n "$PREVIOUS_SIGNER" ]; then
+                  test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"
+                  adb install "$PREVIOUS"
+                else
+                  echo "install-over baseline unavailable: the previous APK has no verifiable signer"
+                fi
               else
-                echo "install-over baseline unavailable: the previous APK has no verifiable signer"
+                echo "install-over baseline unavailable: no signed previous client APK"
               fi
             else
-              echo "install-over baseline unavailable: no signed previous client APK"
+              echo "preview signing: install-over comparison skipped (the ephemeral key changes every run)"
             fi
             adb install -r "$CURRENT"
             adb shell dumpsys package com.kanegrowth.app | grep -q "versionName=$CLIENT_VERSION"
@@ -757,11 +807,29 @@ jobs:
           fi
           gh release upload "$RELEASE_TAG" "${FILES[@]}" --clobber
 
-      # The last mutating step: only a fully verified asset set goes live.
+      # The last mutating step: only a fully verified, strict (signed) asset set goes live.
       - name: Publish the release
+        if: needs.prepare.outputs.strict == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "$RELEASE_TAG" --draft=false --latest
+
+      # A preview is verified like any release but deliberately stays a draft and never moves the
+      # `latest` pointer, so an unsigned run can never become the public release.
+      - name: Report the preview draft
+        if: needs.prepare.outputs.strict != 'true'
+        run: |
+          set -euo pipefail
+          {
+            echo "## Preview release left as draft"
+            echo ""
+            echo "\`$RELEASE_TAG\` was verified as a preview release and is **not** published or marked latest."
+            echo "The Android APK is signed with an ephemeral preview key: uninstall any previous KaneGrowth build before installing it."
+            echo ""
+            echo '```'
+            cat "$RUNNER_TEMP/release-assets/SIGNING-STATUS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   smoke-linux:
     name: Debian install and upgrade smoke check

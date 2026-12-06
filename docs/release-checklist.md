@@ -14,11 +14,23 @@ step leaves the release in draft instead of publishing a partial artifact set.
 3. Run `npm run version:check`; it must exit 0.
 4. Commit `VERSION` and the synced files together.
 
-## 2. Required secrets
+## 2. Required secrets and the signing policy
 
-A tagged release is **strict**: macOS, Windows and Android signing secrets are mandatory. If any
-of the twelve is missing the `prepare` job fails, names every missing variable and leaves the
-release in draft.
+The `prepare` job classifies the macOS, Windows and Android signing groups before anything is
+built:
+
+| Signing state | Mode | Result |
+|---|---|---|
+| all 12 macOS/Windows/Android secrets | `signed` (strict) | production-signed release, published as `latest` |
+| none of them | `preview` (not strict) | unsigned desktop artifacts and an installable preview-signed APK; the release stays a **draft** |
+| some groups complete, some missing | `blocked` | `prepare` fails and names every missing variable |
+| any group partially configured | `blocked` | a half-written secret set is a misconfiguration, never a policy choice |
+
+Two dispatch inputs override the automatic decision (a tag push uses neither):
+`allow_unsigned: true` turns a blocked mixed state into a preview, and `require_signed: true`
+forces the strict policy even when no signing secret exists. A preview is never published and
+never moves the GitHub `latest` pointer; the workflow summary and `SIGNING-STATUS.txt` record
+exactly which components are signed, unsigned, unavailable or preview-signed.
 
 | Component | Secrets |
 |---|---|
@@ -37,6 +49,11 @@ one provisioning profile: TestFlight wins when all six Apple secrets exist.
 The updater key is optional too. Without `TAURI_SIGNING_PRIVATE_KEY` no updater signature or
 `latest.json` is produced and `SIGNING-STATUS.txt` records `updater=unsigned`.
 
+In preview mode the Android APK is still **installable**: `prepare-android-signing.mjs` generates
+an ephemeral preview key (`CN=KaneGrowth Preview`) in the runner temp directory and points
+`keystore.properties` at it. It is clearly not production-signed, and the key changes every run,
+so uninstall any previous KaneGrowth build before installing a preview APK.
+
 ## 3. Release PR and tag
 
 1. Open the release PR with `codeloop release phase/1` and merge it once CI is green.
@@ -49,15 +66,20 @@ The updater key is optional too. Without `TAURI_SIGNING_PRIVATE_KEY` no updater 
 
 3. The `client-v*` push starts `.github/workflows/release.yml`. `mobile.yml` never publishes a
    release; it only builds PR/branch artifacts and the manual TestFlight upload.
-4. For an internal unsigned preview, dispatch the workflow with `allow_unsigned: true` instead of
-   pushing a tag. The preview is honest about every unsigned component and is not a public
-   release candidate.
+4. A preview needs no dispatch: pushing the tag with zero signing secrets selects preview
+   automatically and leaves the release as a draft. To force a decision against an existing tag,
+   dispatch the workflow instead of pushing a second tag: `allow_unsigned: true` for a preview
+   when auto mode is blocked (mixed secrets), or `require_signed: true` when a signed release is
+   mandatory. Do not dispatch while the tag-push run is in flight: concurrency serializes them,
+   but the dispatch duplicates the whole matrix.
 
 ## 4. Expected assets
 
 One release must contain exactly:
 
-- `KaneGrowth_<version>_universal.apk` — signed release APK
+- `KaneGrowth_<version>_universal.apk` (production-signed) or
+  `KaneGrowth_<version>_universal-preview.apk` (preview-signed with the ephemeral key) — the
+  Android APK is always installable
 - `KaneGrowth_<version>_aarch64.dmg` and `KaneGrowth_<version>_x64.dmg` — both macOS dmg builds
 - `KaneGrowth_<version>_amd64.deb` — Debian/Ubuntu package
 - `KaneGrowth-<version>-1.x86_64.rpm` — Fedora/RHEL package
@@ -87,12 +109,14 @@ The AAB is a **CI artifact only** (`kanegrowth-android-aab`); it is never a rele
    ```
 
    On a release with no IPA, omit `--require-ipa`; the verifier still rejects an attached AAB and
-   an IPA/status mismatch.
-3. Read all five `SIGNING-STATUS.txt` lines; every `unsigned`/`unavailable` value names the missing
-   secret.
+   an IPA/status mismatch. On a preview release keep `--require-android` but omit
+   `--require-android-signed`: the status records `android=preview-signed reason=...`.
+3. Read all five `SIGNING-STATUS.txt` lines; every `unsigned`/`unavailable`/`preview-signed` value
+   names the missing secret.
 4. Verify the APK signature: `apksigner verify --print-certs KaneGrowth_<version>_universal.apk`.
 5. Install the previous release, then `adb install -r` the current APK and confirm the signer key
-   did not change. The `smoke-android` job does this automatically before `publish`.
+   did not change. The `smoke-android` job does this automatically before `publish`. For a preview
+   APK the key is ephemeral: uninstall the previous build instead of installing over it.
 
 ## Rollback
 

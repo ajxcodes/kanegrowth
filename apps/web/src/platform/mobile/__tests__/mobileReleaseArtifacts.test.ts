@@ -106,4 +106,33 @@ describe('client release workflow owns mobile publishing', () => {
             publish.indexOf('gh release edit')
         )
     })
+
+    it('the signing policy is auto, explicit-preview or explicit-strict', () => {
+        expect(releaseWorkflow).toContain('allow_unsigned:')
+        expect(releaseWorkflow).toContain('require_signed:')
+        expect(releaseWorkflow).toContain('--allow-unsigned')
+        expect(releaseWorkflow).toContain('--require-signed')
+        expect(releaseWorkflow).toContain('release-signing-status.mjs detect')
+        expect(releaseWorkflow).toContain('release-signing-status.mjs render')
+        expect(releaseWorkflow).toContain('signing_mode')
+    })
+
+    it('a preview release is verified and left as a draft', () => {
+        expect(publish).toContain("if: needs.prepare.outputs.strict == 'true'")
+        expect(publish).toContain('gh release edit "$RELEASE_TAG" --draft=false --latest')
+        expect(publish).toContain('Preview release left as draft')
+        expect(publish.indexOf('verify-release.mjs')).toBeLessThan(
+            publish.indexOf('gh release edit')
+        )
+    })
+
+    it('the Android preview APK is preview-signed, verified and installed', () => {
+        expect(android).toContain('--preview-signing')
+        expect(android).toContain('apksigner verify --print-certs')
+        expect(android).toContain('-preview')
+        expect(smoke).toContain('apksigner verify --print-certs')
+        expect(smoke).toContain('adb install -r')
+        expect(smoke).toContain('dumpsys package')
+        expect(smoke).toContain('preview signing')
+    })
 })
