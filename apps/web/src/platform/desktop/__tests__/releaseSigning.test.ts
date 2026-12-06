@@ -118,6 +118,7 @@ describe('Release workflow signing', () => {
         )
         expect(script).toMatch(/macos=unsigned reason=/)
         expect(script).toMatch(/windows=unsigned reason=/)
+        expect(script).toMatch(/linux=unsigned reason=/)
         expect(script).toMatch(/updater=unsigned reason=/)
         expect(script).toMatch(/android=unsigned reason=/)
         expect(script).toMatch(/ios=unavailable reason=/)

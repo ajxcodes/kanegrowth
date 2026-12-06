@@ -35,11 +35,18 @@ exactly which components are signed, unsigned, unavailable or preview-signed.
 | Component | Secrets |
 |---|---|
 | macOS dmg | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` |
-| Windows MSI/NSIS | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` |
+| Windows MSI/NSIS (pfx fallback) | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` |
+| Windows MSI/NSIS (SignPath) | `SIGNPATH_API_TOKEN` secret + `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG` variables |
+| Linux deb/rpm/AppImage | `LINUX_GPG_PRIVATE_KEY`, optional `LINUX_GPG_PASSPHRASE` |
 | Android APK | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
 | iOS ad-hoc IPA | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_MOBILE_PROVISION` |
 | TestFlight | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_PRIVATE_KEY` |
 | Updater (optional) | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
+
+Windows accepts either complete provider. SignPath wins when both are configured; a half-written
+provider is blocked like any partial group. Linux GPG signing is optional: without the key the
+packages are unsigned and the status says so, and it never changes the strict/preview policy.
+The committed Linux public key is `keys/linux-release-key.asc` (see `keys/README.md`).
 
 iOS is optional: with only the three iOS signing secrets the workflow attaches an ad-hoc IPA;
 with the App Store Connect trio as well it uploads to TestFlight instead; with neither it attaches
@@ -86,9 +93,11 @@ One release must contain exactly:
 - `KaneGrowth_<version>_amd64.AppImage` — portable Linux build
 - `KaneGrowth_<version>_x64_en-US.msi` — Windows MSI
 - `KaneGrowth_<version>_x64-setup.exe` — Windows NSIS installer
+- `<linux package>.asc` for every deb/rpm/AppImage, plus `SHA256SUMS.txt.asc` and
+  `KaneGrowth-linux-release-key.asc` when Linux signing is configured
 - `KaneGrowth_<version>_ad-hoc.ipa` — optional, only when a development certificate and profile exist
 - `SHA256SUMS.txt` — every published asset, including the APK and the IPA when present
-- `SIGNING-STATUS.txt` — five component lines: `macos`, `windows`, `updater`, `android`, `ios`
+- `SIGNING-STATUS.txt` — six component lines: `macos`, `windows`, `linux`, `updater`, `android`, `ios`
 - optional `latest.json` and updater `.sig` files when updater signing is configured
 
 The AAB is a **CI artifact only** (`kanegrowth-android-aab`); it is never a release asset.
@@ -111,12 +120,21 @@ The AAB is a **CI artifact only** (`kanegrowth-android-aab`); it is never a rele
    On a release with no IPA, omit `--require-ipa`; the verifier still rejects an attached AAB and
    an IPA/status mismatch. On a preview release keep `--require-android` but omit
    `--require-android-signed`: the status records `android=preview-signed reason=...`.
-3. Read all five `SIGNING-STATUS.txt` lines; every `unsigned`/`unavailable`/`preview-signed` value
+3. Read all six `SIGNING-STATUS.txt` lines; every `unsigned`/`unavailable`/`preview-signed` value
    names the missing secret.
 4. Verify the APK signature: `apksigner verify --print-certs KaneGrowth_<version>_universal.apk`.
 5. Install the previous release, then `adb install -r` the current APK and confirm the signer key
    did not change. The `smoke-android` job does this automatically before `publish`. For a preview
    APK the key is ephemeral: uninstall the previous build instead of installing over it.
+6. On a Linux-signed release, verify the packages against the published key:
+
+   ```bash
+   gpg --import KaneGrowth-linux-release-key.asc
+   gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+   gpg --verify KaneGrowth_<version>_amd64.deb.asc KaneGrowth_<version>_amd64.deb
+   rpm --import KaneGrowth-linux-release-key.asc
+   rpm --checksig KaneGrowth-<version>-1.x86_64.rpm
+   ```
 
 ## Rollback
 

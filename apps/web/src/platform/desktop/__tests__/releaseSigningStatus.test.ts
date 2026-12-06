@@ -87,9 +87,9 @@ describe('release signing status', () => {
     it('allow_unsigned previews proceed with an honest status for every component', () => {
         const lines = renderSigningStatus(detectSigningState({})).trimEnd().split('\n')
 
-        expect(lines).toHaveLength(5)
-        expect(lines[3]).toMatch(/^android=unsigned reason=ANDROID_KEYSTORE_BASE64/)
-        expect(lines[4]).toMatch(/^ios=unavailable reason=IOS_CERTIFICATE/)
+        expect(lines).toHaveLength(6)
+        expect(lines[4]).toMatch(/^android=unsigned reason=ANDROID_KEYSTORE_BASE64/)
+        expect(lines[5]).toMatch(/^ios=unavailable reason=IOS_CERTIFICATE/)
     })
 
     it('iOS reports TestFlight, ad-hoc, or unavailable from the configured secret groups', () => {
@@ -100,13 +100,14 @@ describe('release signing status', () => {
         expect(detectSigningState({}).ios.mode).toBe('unavailable')
     })
 
-    it('SIGNING-STATUS always carries the five component lines', () => {
+    it('SIGNING-STATUS carries the six component lines in order', () => {
         const lines = renderSigningStatus(detectSigningState({})).trimEnd().split('\n')
 
-        expect(lines).toHaveLength(5)
+        expect(lines).toHaveLength(6)
         expect(lines.map((line) => line.split('=')[0])).toEqual([
             'macos',
             'windows',
+            'linux',
             'updater',
             'android',
             'ios',
@@ -116,6 +117,45 @@ describe('release signing status', () => {
                 expect(line).toContain('reason=')
             }
         }
+    })
+
+    it('windows reports whether SignPath or the pfx certificate signs the build', () => {
+        const signpath = {
+            SIGNPATH_API_TOKEN: 'token',
+            SIGNPATH_ORGANIZATION_ID: 'organization',
+            SIGNPATH_PROJECT_SLUG: 'project',
+            SIGNPATH_SIGNING_POLICY_SLUG: 'policy',
+        }
+        const pfx = {
+            WINDOWS_CERTIFICATE: 'certificate',
+            WINDOWS_CERTIFICATE_PASSWORD: 'password',
+        }
+        const windowsLine = (env: Record<string, string>) =>
+            renderSigningStatus(detectSigningState(env))
+                .trimEnd()
+                .split('\n')
+                .find((line) => line.startsWith('windows='))
+
+        expect(windowsLine(signpath)).toBe('windows=signed provider=signpath')
+        expect(windowsLine(pfx)).toBe('windows=signed provider=pfx')
+        expect(windowsLine({ ...signpath, ...pfx })).toBe('windows=signed provider=signpath')
+    })
+
+    it('a partially configured SignPath group is blocked even with allow-unsigned', () => {
+        const partial = detectSigningState({ SIGNPATH_API_TOKEN: 'x' })
+
+        expect(classifySigningPolicy(partial, { allowUnsigned: true }).mode).toBe('blocked')
+    })
+
+    it('Linux signing is optional and never a strict blocker', () => {
+        const state = detectSigningState({ LINUX_GPG_PRIVATE_KEY: 'x' })
+
+        expect(collectStrictBlockers(state)).not.toContain('LINUX_GPG_PRIVATE_KEY')
+        const linuxLine = renderSigningStatus(state)
+            .trimEnd()
+            .split('\n')
+            .find((line) => line.startsWith('linux='))
+        expect(linuxLine?.startsWith('linux=signed')).toBe(true)
     })
 
     it('the strict detector never requires the updater or iOS secrets', () => {
@@ -178,9 +218,9 @@ describe('release signing status', () => {
             .trimEnd()
             .split('\n')
 
-        expect(lines).toHaveLength(5)
-        expect(lines[3]).toMatch(/^android=preview-signed reason=ANDROID_KEYSTORE_BASE64/)
-        expect(lines[3]).toContain('not for production')
-        expect(lines[4]).toMatch(/^ios=unavailable reason=/)
+        expect(lines).toHaveLength(6)
+        expect(lines[4]).toMatch(/^android=preview-signed reason=ANDROID_KEYSTORE_BASE64/)
+        expect(lines[4]).toContain('not for production')
+        expect(lines[5]).toMatch(/^ios=unavailable reason=/)
     })
 })

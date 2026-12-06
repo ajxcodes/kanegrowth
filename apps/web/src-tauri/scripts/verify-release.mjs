@@ -6,11 +6,14 @@
 //      (`.msi`, `.exe`, two `.dmg` - aarch64/arm64 and x64/x86_64, `.deb`, `.rpm`, `.AppImage`);
 //   2. `SHA256SUMS.txt` covers every regular asset (except itself) exactly once and every line
 //      matches the bytes on disk;
-//   3. the signing-status file exists and records the macOS, Windows, updater, Android and iOS
-//      state, with a reason for every unsigned/unavailable/preview-signed value;
+//   3. the signing-status file exists and records the macOS, Windows, Linux, updater, Android
+//      and iOS state, with a reason for every unsigned/unavailable/preview-signed value;
 //   4. the mobile asset rules hold: an AAB is rejected, and `--require-android`,
 //      `--require-android-signed` and `--require-ipa` demand the matching APK/IPA and status line;
-//   5. with `--expect-updaters`, `latest.json` names the four primary platform keys, every URL
+//   5. the Linux signature rules hold: a `linux=signed` status (or `--require-linux-signed`)
+//      demands a detached `.asc` for every Linux package, the checksum signature and the
+//      published public key, and a stray package signature with an unsigned status is an error;
+//   6. with `--expect-updaters`, `latest.json` names the four primary platform keys, every URL
 //      targets an existing asset on the matching tag, and every signature equals `<asset>.sig`.
 //
 // Exits 1 with a precise message on the first failure, and writes one summary line on success.
@@ -29,7 +32,18 @@ export const PRIMARY_PLATFORM_KEYS = [
 
 export const CHECKSUM_FILE_NAME = 'SHA256SUMS.txt'
 
-export const STATUS_COMPONENTS = ['macos=', 'windows=', 'updater=', 'android=', 'ios=']
+export const CHECKSUM_SIGNATURE_NAME = `${CHECKSUM_FILE_NAME}.asc`
+
+export const LINUX_PUBLIC_KEY_NAME = 'KaneGrowth-linux-release-key.asc'
+
+export const STATUS_COMPONENTS = [
+    'macos=',
+    'windows=',
+    'linux=',
+    'updater=',
+    'android=',
+    'ios=',
+]
 
 const isFile = (path) => existsSync(path) && statSync(path).isFile()
 
@@ -103,7 +117,7 @@ function verifyChecksums(assetsDir, assets, checksumPath) {
     }
 
     for (const name of assets) {
-        if (name === CHECKSUM_FILE_NAME) continue
+        if (name === CHECKSUM_FILE_NAME || name === CHECKSUM_SIGNATURE_NAME) continue
         if (!entries.has(name)) {
             throw new Error(`asset is missing from ${CHECKSUM_FILE_NAME}: ${name}`)
         }
@@ -234,6 +248,51 @@ function verifyMobileAssets({ assets, statusText, options }) {
     }
 }
 
+const LINUX_PACKAGE_PATTERN = /\.(deb|rpm|appimage)$/i
+
+/**
+ * Linux GPG signature rules:
+ *   - `--require-linux-signed` demands a `linux=signed` status;
+ *   - a `linux=signed` status requires a detached `.asc` for every Linux package, the checksum
+ *     signature and the published public key;
+ *   - a package `.asc` with an unsigned status is a lie and is rejected.
+ */
+function verifyLinuxSignatures({ assets, statusText, options }) {
+    const status = statusText ? parseStatus(statusText) : null
+    const linuxValue = status?.get('linux') ?? ''
+    const signed = /^signed\b/.test(linuxValue)
+
+    if (options.requireLinuxSigned && !signed) {
+        throw new Error(
+            `SIGNING-STATUS.txt records linux=${linuxValue || 'missing'} but --require-linux-signed demands linux=signed`
+        )
+    }
+
+    if (!signed) {
+        const stray = assets.find((name) => LINUX_PACKAGE_PATTERN.test(name.replace(/\.asc$/i, '')) && /\.asc$/i.test(name))
+        if (stray) {
+            throw new Error(
+                `a Linux signature (${stray}) is attached but SIGNING-STATUS.txt records linux=${linuxValue || 'missing'}`
+            )
+        }
+        return
+    }
+
+    const missing = assets
+        .filter((asset) => LINUX_PACKAGE_PATTERN.test(asset))
+        .map((name) => `${name}.asc`)
+        .filter((name) => !assets.includes(name))
+    if (missing.length > 0) {
+        throw new Error(`missing Linux signature(s): ${missing.join(', ')}`)
+    }
+    if (!assets.includes(CHECKSUM_SIGNATURE_NAME)) {
+        throw new Error(`missing Linux checksum signature: ${CHECKSUM_SIGNATURE_NAME}`)
+    }
+    if (!assets.includes(LINUX_PUBLIC_KEY_NAME)) {
+        throw new Error(`missing Linux release public key: ${LINUX_PUBLIC_KEY_NAME}`)
+    }
+}
+
 
 export function verifyRelease(options) {
     const assetsDir = resolve(options.assetsDir)
@@ -255,6 +314,7 @@ export function verifyRelease(options) {
 
     verifyInstallers(assets)
     verifyMobileAssets({ assets, statusText, options })
+    verifyLinuxSignatures({ assets, statusText, options })
 
     const checksumPath = resolve(options.checksums ?? join(assetsDir, CHECKSUM_FILE_NAME))
     if (!isFile(checksumPath)) {
@@ -288,6 +348,7 @@ function parseArgs(argv) {
         requireAndroid: false,
         requireAndroidSigned: false,
         requireIpa: false,
+        requireLinuxSigned: false,
     }
     const flags = {
         '--assets-dir': 'assetsDir',
@@ -312,6 +373,10 @@ function parseArgs(argv) {
         }
         if (arg === '--require-ipa') {
             options.requireIpa = true
+            continue
+        }
+        if (arg === '--require-linux-signed') {
+            options.requireLinuxSigned = true
             continue
         }
         const key = flags[arg]

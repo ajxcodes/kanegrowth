@@ -51,14 +51,14 @@ const writeChecksums = () =>
 
 const statusPath = () => join(assets, 'SIGNING-STATUS.txt')
 
-/** Rewrite the five-line status and refresh the checksums (the status bytes are checksummed). */
+/** Rewrite the six-line status and refresh the checksums (the status bytes are checksummed). */
 const setStatus = (text: string) => {
     writeFileSync(statusPath(), text)
     expect(writeChecksums().status).toBe(0)
 }
 
 const SIGNED_TAG_STATUS =
-    'macos=signed\nwindows=signed\nupdater=signed\nandroid=signed\nios=adhoc\n'
+    'macos=signed\nwindows=signed\nlinux=unsigned reason=LINUX_GPG_PRIVATE_KEY is not configured\nupdater=signed\nandroid=signed\nios=adhoc\n'
 
 const verify = (extra: string[] = []) =>
     runNode(verifyScript, [
@@ -86,6 +86,7 @@ beforeEach(() => {
         join(assets, 'SIGNING-STATUS.txt'),
         'macos=unsigned reason=no certificate\n' +
             'windows=unsigned reason=no certificate\n' +
+            'linux=unsigned reason=LINUX_GPG_PRIVATE_KEY is not configured\n' +
             'updater=signed\n' +
             'android=signed\n' +
             'ios=unavailable reason=IOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD and IOS_MOBILE_PROVISION are not configured\n'
@@ -225,7 +226,7 @@ describe('verify-release.mjs', () => {
 
     it('rejects a preview-signed APK when the release requires a signed one', () => {
         setStatus(
-            'macos=signed\nwindows=signed\nupdater=signed\n' +
+            'macos=signed\nwindows=signed\nlinux=unsigned reason=none\nupdater=signed\n' +
                 'android=preview-signed reason=ephemeral preview key\n' +
                 'ios=unavailable reason=none\n'
         )
@@ -238,7 +239,7 @@ describe('verify-release.mjs', () => {
 
     it('requires a reason on a preview-signed status line', () => {
         setStatus(
-            'macos=signed\nwindows=signed\nupdater=signed\nandroid=preview-signed\n' +
+            'macos=signed\nwindows=signed\nlinux=unsigned reason=none\nupdater=signed\nandroid=preview-signed\n' +
                 'ios=unavailable reason=none\n'
         )
 
@@ -246,5 +247,25 @@ describe('verify-release.mjs', () => {
 
         expect(result.status).toBe(1)
         expect(result.stderr).toContain('reason=')
+    })
+
+    it('requires a detached signature for every Linux package when the status says linux=signed', () => {
+        setStatus(
+            'macos=signed\nwindows=signed\nlinux=signed\nupdater=signed\nandroid=signed\n' +
+                'ios=unavailable reason=none\n'
+        )
+
+        const result = verify(['--require-linux-signed'])
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain('KaneGrowth_1.2.3_amd64.deb.asc')
+    })
+
+    it('excludes SHA256SUMS.txt.asc from checksum coverage', () => {
+        writeFileSync(join(assets, 'SHA256SUMS.txt.asc'), 'checksum signature')
+
+        const result = verify()
+
+        expect(result.status).toBe(0)
     })
 })
