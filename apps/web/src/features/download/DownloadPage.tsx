@@ -206,8 +206,8 @@ const Download: React.FC = () => {
 
                     {!manifest.available && (
                         <p className="mt-6 text-center text-sm text-text-muted">
-                            Signed installers are in progress - checksums for each build will be published
-                            here once they ship.{' '}
+                            Release coming soon - signed installers and checksums will be published
+                            here once the first release ships.{' '}
                             <ExternalLink
                                 href={manifest.releaseNotesUrl}
                                 className="text-accent hover:underline"
