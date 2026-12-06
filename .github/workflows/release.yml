@@ -796,38 +796,32 @@ jobs:
       # Every APK is signed (production or preview), so the signature, the install and the version
       # check always run. Only a production-signed APK has a stable signer worth comparing against
       # the previous release; the ephemeral preview key changes every run.
+      #
+      # The action runs every LINE of `script` in its own shell, so the whole check is one folded
+      # line: `set -e`, exports and variables would not survive a line break.
       - name: Verify the signer and install over the previous build
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
-          script: |
-            set -euo pipefail
-            export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-            export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort | tail -1):$PATH"
-            CURRENT="$(find "$RUNNER_TEMP/mobile/android" -name '*.apk' -print -quit)"
-            test -n "$CURRENT"
-            apksigner verify --print-certs "$CURRENT"
-            if [ "$ANDROID_SIGNED" = "true" ]; then
-              CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
-              test -n "$CURRENT_SIGNER"
-              PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit || true)"
-              if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
-                PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
-                if [ -n "$PREVIOUS_SIGNER" ]; then
-                  test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"
-                  adb install "$PREVIOUS"
-                else
-                  echo "install-over baseline unavailable: the previous APK has no verifiable signer"
-                fi
-              else
-                echo "install-over baseline unavailable: no signed previous client APK"
-              fi
-            else
-              echo "preview signing: install-over comparison skipped (the ephemeral key changes every run)"
-            fi
-            adb install -r "$CURRENT"
-            adb shell dumpsys package com.kanegrowth.app | grep -q "versionName=$CLIENT_VERSION"
+          script: >-
+            set -eu;
+            export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}";
+            export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort | tail -1):$PATH";
+            CURRENT="$(find "$RUNNER_TEMP/mobile/android" -name '*.apk' -print -quit)";
+            test -n "$CURRENT";
+            apksigner verify --print-certs "$CURRENT";
+            if [ "${ANDROID_SIGNED:-false}" = "true" ]; then
+            CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)";
+            test -n "$CURRENT_SIGNER";
+            PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit 2>/dev/null || true)";
+            if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
+            PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)";
+            if [ -n "$PREVIOUS_SIGNER" ]; then test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"; adb install "$PREVIOUS"; else echo "install-over baseline unavailable: the previous APK has no verifiable signer"; fi;
+            else echo "install-over baseline unavailable: no signed previous client APK"; fi;
+            else echo "preview signing: install-over comparison skipped (the ephemeral key changes every run)"; fi;
+            adb install -r "$CURRENT";
+            adb shell dumpsys package com.kanegrowth.app | grep -q "versionName=${CLIENT_VERSION}"
 
   publish:
     name: Publish verified release
