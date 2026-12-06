@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+    classifySigningPolicy,
     collectStrictBlockers,
     detectSigningState,
+    main,
     renderSigningStatus,
     SECRET_GROUPS,
 } from '../../../../src-tauri/scripts/release-signing-status.mjs'
@@ -12,6 +17,21 @@ import {
  * for `SIGNING-STATUS.txt`. It must name every missing secret without ever logging a value, and
  * it must tell the three iOS modes apart honestly.
  */
+
+const tempDirs: string[] = []
+
+const makeTemp = (): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanegrowth-signing-status-'))
+    tempDirs.push(dir)
+    return dir
+}
+
+afterEach(() => {
+    vi.restoreAllMocks()
+    for (const dir of tempDirs.splice(0)) {
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})
 
 const STRICT_MISSING = [
     'APPLE_CERTIFICATE',
@@ -43,6 +63,17 @@ const APP_STORE_CONNECT = {
 const fullySigned = (): Record<string, string> => {
     const env: Record<string, string> = {}
     for (const group of ['macos', 'windows', 'android'] as const) {
+        for (const name of SECRET_GROUPS[group]) env[name] = `${name}-value`
+    }
+    return env
+}
+
+/** A complete secret set for exactly the named groups, so the rest stay missing. */
+const signedGroups = (
+    ...groups: Array<'macos' | 'windows' | 'android'>
+): Record<string, string> => {
+    const env: Record<string, string> = {}
+    for (const group of groups) {
         for (const name of SECRET_GROUPS[group]) env[name] = `${name}-value`
     }
     return env
@@ -93,5 +124,63 @@ describe('release signing status', () => {
         expect(collectStrictBlockers(state)).toEqual([])
         expect(state.updater.ok).toBe(false)
         expect(state.ios.mode).toBe('unavailable')
+    })
+
+    it('auto-selects a preview only when no required signing group is configured', () => {
+        const clean = classifySigningPolicy(detectSigningState({}))
+        expect(clean.mode).toBe('preview')
+        expect(clean.strict).toBe(false)
+
+        expect(classifySigningPolicy(detectSigningState(signedGroups('macos'))).mode).toBe(
+            'blocked'
+        )
+
+        const signed = classifySigningPolicy(detectSigningState(fullySigned()))
+        expect(signed.mode).toBe('signed')
+        expect(signed.strict).toBe(true)
+    })
+
+    it('treats a partially configured signing group as a hard failure even with allow-unsigned', () => {
+        const partial = detectSigningState({ ANDROID_KEYSTORE_BASE64: 'x' })
+
+        expect(classifySigningPolicy(partial).mode).toBe('blocked')
+        expect(classifySigningPolicy(partial, { allowUnsigned: true }).mode).toBe('blocked')
+    })
+
+    it('require-signed blocks and allow-unsigned previews once a group is fully configured', () => {
+        expect(classifySigningPolicy(detectSigningState({}), { requireSigned: true }).mode).toBe(
+            'blocked'
+        )
+
+        const macosOnly = detectSigningState(signedGroups('macos'))
+        expect(classifySigningPolicy(macosOnly).mode).toBe('blocked')
+        expect(classifySigningPolicy(macosOnly, { allowUnsigned: true }).mode).toBe('preview')
+    })
+
+    it('detect writes the signing mode next to the component outputs', () => {
+        const dir = makeTemp()
+        const out = path.join(dir, 'github-output.txt')
+        const strictOut = path.join(dir, 'strict-output.txt')
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        expect(main(['detect', '--github-output', out], {})).toBe(0)
+        const preview = fs.readFileSync(out, 'utf8')
+        expect(preview).toContain('signing_mode=preview')
+        expect(preview).toContain('strict=false')
+
+        expect(main(['detect', '--require-signed', '--github-output', strictOut], {})).toBe(1)
+        expect(fs.existsSync(strictOut)).toBe(false)
+    })
+
+    it('renders Android as preview-signed in preview mode', () => {
+        const lines = renderSigningStatus(detectSigningState({}), { preview: true })
+            .trimEnd()
+            .split('\n')
+
+        expect(lines).toHaveLength(5)
+        expect(lines[3]).toMatch(/^android=preview-signed reason=ANDROID_KEYSTORE_BASE64/)
+        expect(lines[3]).toContain('not for production')
+        expect(lines[4]).toMatch(/^ios=unavailable reason=/)
     })
 })

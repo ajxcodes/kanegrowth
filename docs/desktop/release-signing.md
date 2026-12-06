@@ -1,11 +1,11 @@
 # Release signing
 
 KaneGrowth ships signed client artifacts when the release secrets below are configured. A
-`client-v*` tag is **strict**: macOS, Windows and Android signing are mandatory, and a missing
-secret fails the release while it is still a draft (see [Strict tag policy](#strict-tag-policy)).
-A `workflow_dispatch` run may opt into an unsigned internal preview with `allow_unsigned: true`;
-either way `SIGNING-STATUS.txt` records the honest state of every component (see
-[Signing status](#signing-status)).
+`client-v*` tag selects its policy automatically: a complete macOS/Windows/Android secret set is a
+strict signed release, no required secret at all is a preview (kept as a draft), and a mixed or
+partial set fails the release while it is still a draft (see
+[Signing policy](#signing-policy)). `SIGNING-STATUS.txt` records the honest state of every
+component (see [Signing status](#signing-status)).
 
 Signing is performed at build time by Tauri, `apps/web/src-tauri/scripts/sign-windows.ps1` and
 `apps/web/src-tauri/scripts/prepare-android-signing.mjs`; nothing in this repository contains a
@@ -39,17 +39,31 @@ private key or certificate.
 `WINDOWS_CERTIFICATE_THUMBPRINT` is not a secret: the Windows build job imports the PFX and
 exports the certificate thumbprint to the job environment so `sign-windows.ps1` can select it.
 
-## Strict tag policy
+## Signing policy
 
-`apps/web/src-tauri/scripts/release-signing-status.mjs` detects all secret groups in `prepare`.
-On a `client-v*` tag it requires all 12 macOS/Windows/Android secrets; if any is missing the job
-fails with `tagged release requires signed macOS, Windows and Android artifacts; missing: <names>`
-and the draft is never published. The updater and iOS secrets are optional and are recorded
-honestly.
+`apps/web/src-tauri/scripts/release-signing-status.mjs` detects all secret groups in `prepare`
+and classifies the required macOS, Windows and Android groups:
 
-A manual dispatch with `allow_unsigned: true` skips that strict check for an internal preview.
-Such a release still runs the full asset verification (with `--require-android` but not
-`--require-android-signed`) and `SIGNING-STATUS.txt` names every unsigned component.
+| Required-group state | `require_signed` | `allow_unsigned` | Mode |
+|---|---|---|---|
+| all complete | any | any | `signed` (strict) |
+| none configured | false | false | `preview` - the default |
+| none configured | false | true | `preview` |
+| none configured | true | any | `blocked` |
+| some complete, some missing | false | false | `blocked` |
+| some complete, some missing | false | true | `preview` |
+| any group partially configured | false | false | `blocked` |
+| any group partially configured | false | true | `blocked` |
+| any group partially configured | true | any | `blocked` |
+
+The updater and iOS secrets are optional and are recorded honestly.
+
+A preview is safe by construction: `publish` only un-drafts and marks `latest` when
+`strict=true`, so an unsigned run can never become the public release. Its Android APK is still
+installable - see [Android signing](#android-signing).
+
+`--require-signed` wins over `--allow-unsigned` when both are passed; a partially configured
+group is always blocked.
 
 ## Apple: Developer ID and notarization
 
@@ -120,9 +134,16 @@ Rotate both halves together or existing clients will reject every update:
 The universal release APK is signed with one self-managed, long-lived release key (also the future
 Play upload key). The keystore never enters the repository: `prepare-android-signing.mjs` decodes
 `ANDROID_KEYSTORE_BASE64` into the runner's temp directory (mode `0600`) and writes the git-ignored
-`gen/android/keystore.properties` (mode `0600`). The release job passes `--require-signing`, so a
-tag without the four Android secrets fails before building instead of publishing an uninstallable
-APK. `apksigner verify --print-certs` must pass on the staged APK.
+`gen/android/keystore.properties` (mode `0600`). The release job passes `--require-signing` on a
+strict release, so a tag without the four Android secrets fails before building instead of
+publishing an uninstallable APK. `apksigner verify --print-certs` must pass on the staged APK.
+
+In a preview run without Android production secrets, `release.yml` passes `--preview-signing`
+instead: the script generates an ephemeral PKCS12 key (`CN=KaneGrowth Preview`, alias
+`kanegrowth-preview`) in `RUNNER_TEMP` and writes `keystore.properties` for it. The staged APK is
+`KaneGrowth_<version>_universal-preview.apk` - installable, but explicitly not production-signed.
+The preview key changes every run, so uninstall a previous build before installing it.
+`--require-signing` still wins when both flags are passed without production secrets.
 
 The AAB is built for a future Play upload but is only a workflow artifact; it is never a release
 asset. Changing the key later forces existing sideload users to uninstall and reinstall.
@@ -153,10 +174,11 @@ android=unsigned reason=ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDR
 ios=unavailable reason=IOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD and IOS_MOBILE_PROVISION are not configured
 ```
 
-`ios=adhoc` and `ios=testflight` are available states and carry no reason. Every `unsigned` or
-`unavailable` value names the missing secret names, and the verifier rejects a value without
-`reason=`. An unsigned preview is still a real release; it is simply not silently presented as
-signed.
+`ios=adhoc` and `ios=testflight` are available states and carry no reason. In preview mode the
+Android line is `android=preview-signed reason=<missing names>; signed with an ephemeral preview
+key, not for production`. Every `unsigned`, `unavailable` or `preview-signed` value names the
+missing secret names, and the verifier rejects a value without `reason=`. A preview is still a real
+release; it is simply not silently presented as signed.
 
 ## Verifying a published release
 

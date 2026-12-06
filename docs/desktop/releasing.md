@@ -1,8 +1,8 @@
 # Releasing KaneGrowth client builds
 
 The release pipeline lives in `.github/workflows/release.yml`. One `client-v*` tag builds the
-signed Android APK, the optional iOS IPA and real Tauri installers on three operating systems, and
-publishes them to **one** GitHub Release. Follow
+Android APK (production- or preview-signed), the optional iOS IPA and real Tauri installers on
+three operating systems, and publishes them to **one** GitHub Release. Follow
 [docs/release-checklist.md](../release-checklist.md) for the end-to-end operator checklist.
 
 ## Version and tag flow
@@ -48,9 +48,10 @@ TestFlight upload, so a tag can never produce a second Release.
 
 1. **prepare** checks out the tag, validates the version, creates a **draft** GitHub Release (or
    reuses an existing draft), detects every signing group and allocates the Android build
-   sequence. A tagged release is **strict**: if any of the 12 macOS/Windows/Android signing secrets
-   is missing, it fails here, names every missing variable and leaves the draft unpublished. A
-   manual dispatch may set `allow_unsigned: true` for an internal preview.
+   sequence. The signing policy is automatic: all 12 macOS/Windows/Android secrets select a strict
+   signed release, none selects a preview (kept as a draft), and a mixed or partial set fails
+   here, names every missing variable and leaves the draft unpublished. A dispatch can force a
+   decision with `allow_unsigned: true` or `require_signed: true`.
 2. **build** runs a matrix:
    - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`
    - `macos-15` → `aarch64` `.dmg`
@@ -59,15 +60,18 @@ TestFlight upload, so a tag can never produce a second Release.
      required.)
    - `windows-latest` → `.msi`, NSIS `-setup.exe`
    Each leg uploads its installers and updater `.sig` files to the draft.
-3. **android** builds a `KG_BUILD_CHANNEL=release` APK, signs it with the release keystore
-   (`--require-signing` on a tag), verifies it with `apksigner`, asserts the clean `versionName`
-   and uploads `KaneGrowth_<version>_universal.apk` as a workflow artifact. The AAB is uploaded
-   separately as a workflow artifact and is never attached to the release.
+3. **android** builds a `KG_BUILD_CHANNEL=release` APK. A strict release signs it with the
+   production keystore (`--require-signing`); a preview without Android secrets signs it with an
+   ephemeral preview key (`--preview-signing`) and stages
+   `KaneGrowth_<version>_universal-preview.apk`. Either way `apksigner` verifies the signature,
+   the clean `versionName` is asserted and the APK is uploaded as a workflow artifact. The AAB is
+   uploaded separately as a workflow artifact and is never attached to the release.
 4. **ios-release** selects `testflight`, `adhoc` or `unavailable` from the secrets. TestFlight
    uploads the App Store build; ad-hoc attaches an IPA to the release; unavailable attaches
    nothing and records `ios=unavailable`. An unsigned IPA is never produced.
-5. **smoke-android** verifies the APK signer and, when a previous published client APK exists,
-   installs it and then `adb install -r`s the current build to prove the signing identity is stable.
+5. **smoke-android** always verifies the APK signature, `adb install -r`s it and checks the
+   `versionName`. On a production-signed APK it also installs the previous release and proves the
+   signing identity is stable; a preview key is ephemeral, so that comparison is skipped.
 6. **publish** downloads the draft, removes stale APK/IPA/manifests, copies the workflow-artifact
    mobile assets plus the `prepare`-rendered `SIGNING-STATUS.txt`, then generates:
    - `latest.json` — updater manifest (only when updater signing is configured)
@@ -76,9 +80,10 @@ TestFlight upload, so a tag can never produce a second Release.
    `SIGNING-STATUS.txt` always has five component lines: `macos`, `windows`, `updater`, `android`
    and `ios`. It then runs `verify-release.mjs` with `--require-android`, `--require-android-signed`
    (strict) and `--require-ipa` (ad-hoc mode). Only if verification passes are the generated files
-   uploaded and the release switched from draft to published (`gh release edit --draft=false
-   --latest`). `publish` depends on every desktop, Android, iOS and Android-smoke leg, so a failed
-   mobile leg leaves the release in draft.
+   uploaded and, on a strict run, the release switched from draft to published
+   (`gh release edit --draft=false --latest`). A preview is verified the same way but stays a
+   draft and never moves the `latest` pointer. `publish` depends on every desktop, Android, iOS
+   and Android-smoke leg, so a failed mobile leg leaves the release in draft.
 7. **smoke-linux** downloads the published `.deb`, installs the previous release if one exists,
    upgrades in place, asserts the installed version increased, and extracts the `.AppImage`.
 
@@ -154,7 +159,9 @@ adb shell dumpsys package com.kanegrowth.app | grep versionName
 ```
 
 The install-over succeeds only when both APKs share the same signing key; changing the Android
-release key later forces existing sideload users to uninstall and reinstall.
+release key later forces existing sideload users to uninstall and reinstall. A preview APK
+(`KaneGrowth_<version>_universal-preview.apk`) is signed with the ephemeral preview key:
+`apksigner` still verifies it, but uninstall the previous build instead of installing over it.
 
 ## Rollback
 

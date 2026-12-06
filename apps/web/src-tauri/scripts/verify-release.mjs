@@ -7,7 +7,7 @@
 //   2. `SHA256SUMS.txt` covers every regular asset (except itself) exactly once and every line
 //      matches the bytes on disk;
 //   3. the signing-status file exists and records the macOS, Windows, updater, Android and iOS
-//      state, with a reason for every unsigned/unavailable value;
+//      state, with a reason for every unsigned/unavailable/preview-signed value;
 //   4. the mobile asset rules hold: an AAB is rejected, and `--require-android`,
 //      `--require-android-signed` and `--require-ipa` demand the matching APK/IPA and status line;
 //   5. with `--expect-updaters`, `latest.json` names the four primary platform keys, every URL
@@ -176,7 +176,7 @@ function verifyStatus(statusText) {
         }
     }
     for (const [key, value] of values) {
-        if (/^(unsigned|unavailable)\b/.test(value) && !value.includes('reason=')) {
+        if (/^(unsigned|unavailable|preview-signed)\b/.test(value) && !value.includes('reason=')) {
             throw new Error(`SIGNING-STATUS.txt "${key}=${value}" is missing reason=`)
         }
     }
