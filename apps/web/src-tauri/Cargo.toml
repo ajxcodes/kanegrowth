@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "KaneGrowth desktop shell — local-first household finance and analytics"
 authors = ["KaneGrowth Contributors"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.89"
 
 [lib]
 name = "kanegrowth_lib"
@@ -35,7 +35,7 @@ serde_json = "1"
 # `bundled-sqlcipher-vendored-openssl` compiles SQLCipher (and its own OpenSSL) from source rather
 # than linking a system SQLite/OpenSSL, so `cargo build` doesn't depend on what's preinstalled on
 # the machine — the tradeoff is a much longer first build. See docs/desktop/building-the-desktop-app.md.
-rusqlite = { version = "0.31", features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.43", default-features = false, features = ["cache", "bundled-sqlcipher-vendored-openssl"] }
 pbkdf2 = "0.12"
 hmac = "0.12"
 sha2 = "0.10"

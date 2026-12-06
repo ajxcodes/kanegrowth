@@ -89,11 +89,76 @@ server in production), but they should be resolved with a lockfile refresh
 
 | Finding | Severity | Action | Owner |
 |---|---|---|---|
-| `axios` / `follow-redirects` advisories | high | Bump lockfile; confirm `npm audit --omit=dev` is clean | Follow-up issue |
-| `react-router` / `react-router-dom` advisories | high | Bump router to a patched 7.x release | Follow-up issue |
-| `source-map-js` advisory | high | Transitive bump with Vite | Follow-up |
-| `vite` dev-server advisories | high | Bump Vite when a compatible release is available | Follow-up |
+| `axios` / `follow-redirects` advisories | high | **Resolved (2026-12-06, #82)** - lockfile refreshed, `npm audit --omit=dev` clean | Done |
+| `react-router` / `react-router-dom` advisories | high | **Resolved (2026-12-06, #82)** - router bumped to a patched 7.x release | Done |
+| `source-map-js` advisory | high | **Resolved (2026-12-06, #82)** - transitive bump with Vite | Done |
+| `vite` dev-server advisories | high | **Resolved (2026-12-06, #82)** - Vite bumped to a compatible release | Done |
+| `libsqlite3-sys` / `sqlcipher-src` (`RUSTSEC-2026-0459` / `RUSTSEC-2026-0502`) | high (CVSS 6.8) | **Resolved (2026-12-06, #82)** - `rusqlite` 0.43 -> `libsqlite3-sys` 0.40 -> `sqlcipher-src` 420 | Done |
 | Backend release-manifest proxy absent | medium | `/download` uses the unavailable fallback until the endpoint ships | Follow-up |
 | Ad-hoc-only macOS signing | high (distribution) | Provision Developer ID + notarization secrets; see `docs/desktop/release-signing.md` | Release engineering |
 | Unsigned Windows builds | high (distribution) | Provision the Authenticode certificate secrets | Release engineering |
 | Upstream `spndr` download URLs | high | Removed in this change | Done |
+
+## Remediation record (issue #82)
+
+**Date:** 2026-12-06
+**Scope:** re-audit of the npm trees, the Rust workspace and the container images; remediation of
+every production advisory. Commands are run from the repository root.
+
+### npm (root and `apps/web`)
+
+- **Resolved (2026-12-06, #82):** `npm audit fix` (never `--force`) refreshed
+  `apps/web/package-lock.json` within the existing `package.json` ranges:
+  `axios` 1.19.0 -> 1.22.0, `follow-redirects` 1.16.1 -> 1.16.3, `react-router` /
+  `react-router-dom` 7.18.x -> 7.18.7, `source-map-js` 1.2.1 -> 1.3.0, `terser` 5.51.x ->
+  5.51.4 and `vite` 6.4.3 -> 6.4.6.
+- `npm --prefix apps/web audit --omit=dev` and the root `npm audit` both report
+  `found 0 vulnerabilities` (the root tree only contains `@playwright/test`).
+- **Accepted risk (dev-only):** 10 advisories remain in the `apps/web` dev tree
+  (`npm --prefix apps/web audit`, 2026-12-06: 7 moderate, 1 high, 2 critical). They are
+  `vitest` / `@vitest/mocker` / `tinypool` (critical), `happy-dom` (high),
+  `@vitest/coverage-v8` / `test-exclude` / `glob` / `minimatch` (moderate) and
+  `vite-plugin-pwa` / `workbox-build` (moderate). The only offered fix is the breaking
+  `vitest` 5 + `@vitest/coverage-v8` 5 + `happy-dom` 21 upgrade; none of them is imported by a
+  shipped bundle. Follow-up: upgrade the test toolchain to `vitest` 5 when the suite is
+  migrated.
+
+### Rust workspace
+
+- **Resolved (2026-12-06, #82):** `rusqlite` 0.31.0 -> 0.43.0 (`default-features = false`,
+  explicit `cache` feature) in `crates/analytics-sqlite`, `crates/kanegrowth-api` (dependencies
+  and dev-dependencies) and `apps/web/src-tauri`; `libsqlite3-sys` 0.28.0 -> 0.40.0;
+  `sqlcipher-src` 420.0.0 (SQLCipher 4.20.0 / SQLite 3.54.1).
+- `RUSTSEC-2026-0459` (CVE-2026-119375, CVSS 6.8) was `libsqlite3-sys` 0.28.0 via `rusqlite`
+  0.31.0; `RUSTSEC-2026-0502` is the same CVE in `sqlcipher-src` 419.0.6. `libsqlite3-sys`
+  0.40.0 pins `sqlcipher-src` >= 420.0.0, so no `rusqlite` consumer can resolve the vulnerable
+  pair. `cargo audit` exits 0 with no vulnerability report.
+- `rusqlite` 0.43 requires Rust 1.89, so `apps/web/src-tauri/Cargo.toml` declares
+  `rust-version = "1.89"`; `Statement::column_names` in `apps/web/src-tauri/src/db.rs` now
+  returns an iterator, so the one call site drops `.iter()`.
+- The stale, unused `apps/web/src-tauri/Cargo.lock` was removed: `cargo metadata` reports the
+  repository root as that manifest's workspace root, so the workspace `Cargo.lock` is the only
+  effective lockfile.
+- Remaining `cargo audit` warnings (not vulnerabilities, no compatible upgrade today):
+  `chrono` 0.4.45 `RUSTSEC-2026-0543` (unmaintained), `proc-macro-error` 1.0.4
+  `RUSTSEC-2024-0370` (unmaintained), `zbus_names` 3.0.0 / 4.3.5 `RUSTSEC-2026-0371`
+  (unmaintained), `zvariant` 4.2.0 / 5.15.1 `RUSTSEC-2026-0370` (unmaintained),
+  `zvariant_derive` 4.2.0 / 5.15.1 `RUSTSEC-2026-0372` (unmaintained), `glib` 0.18.5
+  `RUSTSEC-2024-0429` (unsound; fixed only in glib >= 0.20), and the yanked
+  `pin-project-lite` 0.2.18 / `sha2` 0.11.2. They are library-ecosystem warnings, mostly
+  transitive through the Tauri/GTK stack, and `cargo audit` exits 0.
+
+### Container images
+
+- **Accepted risk (images):** no image scanner is part of the repository tooling, so the images
+  used by `Dockerfile` and `docker-compose.yml` are inventoried below but not scanned.
+  Follow-up: wire an image scanner (e.g. Trivy) into CI.
+
+| Image | Used by | Scan status |
+|---|---|---|
+| `node:22-alpine` | `Dockerfile` (`frontend-build`) | Not scanned - accepted risk |
+| `rust:1-slim` | `Dockerfile` (`backend-build`) | Not scanned - accepted risk |
+| `nginxinc/nginx-unprivileged:1.27-alpine` | `Dockerfile` (`runtime`) | Not scanned - accepted risk |
+| `alpine:3.20` | `Dockerfile` (`api-runtime`) | Not scanned - accepted risk |
+| `binwiederhier/ntfy:v2.38.2` | `docker-compose.yml` (`ntfy`) | Not scanned - accepted risk |
+

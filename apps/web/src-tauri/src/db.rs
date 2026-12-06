@@ -301,7 +301,7 @@ pub fn db_select(
     let conn = guard.as_ref().ok_or("Database not open")?;
 
     let mut stmt = conn.prepare(&sql).map_err(to_sql_error)?;
-    let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let column_names: Vec<String> = stmt.column_names().map(|s| s.to_string()).collect();
     let bind: Vec<SqlValue> = params.iter().map(json_to_sql_value).collect();
     let bind_refs: Vec<&dyn ToSql> = bind.iter().map(|v| v as &dyn ToSql).collect();
 

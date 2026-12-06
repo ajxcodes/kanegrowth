@@ -49,6 +49,11 @@ jobs:
           npm ci
           npm --prefix apps/web ci
 
+      # Issue #82: production dependency advisories fail the job instead of waiting for the
+      # next manual audit. Dev-only advisories are accepted risk and are not gated here.
+      - name: Dependency audit (production)
+        run: npm --prefix apps/web audit --omit=dev
+
       # Issue #50: the root VERSION record is the only hand-edited version source. Drift in any
       # derived manifest (both package manifests/lockfiles, Tauri/Cargo manifests, Cargo.lock or
       # the Android versionName fallback) fails the frontend job before anything is built.
@@ -112,6 +117,13 @@ jobs:
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
+
+      # Issue #82: the RustSec advisory database check. The pinned binary is cached with the
+      # rest of the cargo artifacts, so only a cold cache pays the install.
+      - name: Cargo audit
+        run: |
+          cargo install cargo-audit --locked --version 0.23.0
+          cargo audit
 
       - name: Cargo fmt (server)
         run: cargo fmt --check -p kanegrowth-api
