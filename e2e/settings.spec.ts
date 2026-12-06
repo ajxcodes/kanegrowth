@@ -32,6 +32,25 @@ const openSettings = async (page: Page) => {
   await openSettingsBtn.click()
 }
 
+test.describe('Standalone settings support card', () => {
+  test('shows the Support development card with the Ko-fi link on Desktop and Mobile', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('kanegrowth_fx_auto_enabled', 'false')
+    })
+
+    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await openSettings(page)
+
+    await expect(page.getByText('Support development')).toBeVisible()
+    const kofi = page.getByTestId('support-link-kofi')
+    await expect(kofi).toBeVisible()
+    await expect(kofi).toHaveAttribute('href', 'https://ko-fi.com/ajxcodes')
+    await expect(kofi).toHaveAttribute('target', '_blank')
+  })
+})
+
 test.describe('Standalone settings persistence smoke', () => {
   test('persists profile name change across reload in standalone mode', async ({ page }) => {
     const externalRequests: string[] = []

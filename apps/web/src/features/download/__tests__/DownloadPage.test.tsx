@@ -68,6 +68,7 @@ const availableManifest: ReleaseManifest = {
 const unavailableManifest: ReleaseManifest = {
     ...availableManifest,
     available: false,
+    releaseNotesUrl: 'https://github.com/ajxcodes/kanegrowth/releases/latest',
     platforms: availableManifest.platforms.map((platform) => ({
         ...platform,
         primary: { ...platform.primary, url: null, sha256: null, sizeBytes: null },
@@ -119,6 +120,17 @@ describe('Download page', () => {
 
         expect(screen.getAllByText(/coming soon/i).length).toBeGreaterThan(0)
         expect(screen.queryByRole('link', { name: /^download for/i })).not.toBeInTheDocument()
+    })
+
+    it('shows release coming soon and links the latest release page when no release is available', () => {
+        vi.mocked(getReleaseManifest).mockReturnValue(unavailableManifest)
+        renderWithProviders(<Download />, { withUser: false, withWorkspace: false })
+
+        expect(screen.getByText(/release coming soon/i, { selector: 'p' })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /watch the releases page/i })).toHaveAttribute(
+            'href',
+            'https://github.com/ajxcodes/kanegrowth/releases/latest'
+        )
     })
 
     it('renders the primary download link, checksum, and size once a build is published', () => {

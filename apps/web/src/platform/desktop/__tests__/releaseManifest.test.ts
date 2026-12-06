@@ -182,7 +182,7 @@ describe('getReleaseManifest (built-in fallback)', () => {
         const manifest = getReleaseManifest()
 
         expect(manifest.available).toBe(false)
-        expect(manifest.releaseNotesUrl).toBe('https://github.com/ajxcodes/kanegrowth/releases')
+        expect(manifest.releaseNotesUrl).toBe('https://github.com/ajxcodes/kanegrowth/releases/latest')
         for (const platform of manifest.platforms) {
             expect(platform.primary.url).toBeNull()
             expect(platform.primary.sha256).toBeNull()
@@ -193,5 +193,11 @@ describe('getReleaseManifest (built-in fallback)', () => {
 
     it('the built-in fallback version matches the Tauri bundle version', () => {
         expect(getReleaseManifest().version).toBe(tauriConfig.version)
+    })
+
+    it('the built-in fallback points at the latest GitHub release page', () => {
+        expect(getReleaseManifest().releaseNotesUrl).toBe(
+            'https://github.com/ajxcodes/kanegrowth/releases/latest'
+        )
     })
 })

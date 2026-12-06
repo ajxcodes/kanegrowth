@@ -31,7 +31,9 @@ export interface ReleaseManifest {
 
 const REPO_URL = 'https://github.com/ajxcodes/kanegrowth'
 const FALLBACK_VERSION = '0.1.0'
-const FALLBACK_RELEASES_URL = `${REPO_URL}/releases`
+// Follow the newest release rather than the release list: the list is empty until the first
+// KaneGrowth release is published, and even then "latest" is the page a visitor wants.
+const FALLBACK_RELEASES_URL = `${REPO_URL}/releases/latest`
 
 /**
  * Fetched at runtime by `/download` (V16). `GET /api/v1/desktop/release-manifest` proxies the
