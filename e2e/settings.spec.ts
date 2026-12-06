@@ -32,6 +32,19 @@ const openSettings = async (page: Page) => {
   await openSettingsBtn.click()
 }
 
+test.describe('Standalone settings updates card', () => {
+  test('shows the Updates section in Settings on the web shell (TR-27)', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('kanegrowth_fx_auto_enabled', 'false')
+    })
+
+    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await openSettings(page)
+
+    await expect(page.getByTestId('update-pwa-status')).toBeVisible()
+  })
+})
+
 test.describe('Standalone settings support card', () => {
   test('shows the Support development card with the Ko-fi link on Desktop and Mobile', async ({
     page,

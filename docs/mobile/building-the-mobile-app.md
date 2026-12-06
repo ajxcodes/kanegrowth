@@ -273,6 +273,13 @@ registration in `lib.rs` is `#[cfg(desktop)]`, and the `updater:default` permiss
 `capabilities/updater.json` limited to `linux`/`macOS`/`windows`. A mobile build therefore neither
 compiles nor initialises the updater: Android/iOS updates ship through the store or a new sideload.
 
+Settings > Updates explains that per shell. On Android it notes that Play Store installs update
+through the Play Store and offers a **Check GitHub releases** button for sideloaded APKs: it
+compares the installed version with the newest published `client-v*` GitHub Release and links to
+the universal APK download (the same asset `release.yml` publishes) and its release notes. iOS
+points at the App Store (TestFlight during beta). The check is manual - it never runs on mount -
+and the GitHub API host is admitted by both CSP layers (`index.html` and `tauri.conf.json`).
+
 ## On-device verification
 
 Follow [device-smoke-checklist.md](device-smoke-checklist.md) to prove the encrypted store, the
