@@ -76,6 +76,18 @@ describe('DashboardLayout settings panel', () => {
     })
 })
 
+describe('DashboardLayout settings updates', () => {
+    it('mounts the Updates section in the settings panel (TR-28)', async () => {
+        renderWithProviders(<DashboardLayout />)
+        await waitFor(() => expect(screen.getByText('Jamie Rivera')).toBeInTheDocument())
+
+        const user = userEvent.setup()
+        await user.click(screen.getByRole('button', { name: /open settings/i }))
+
+        expect(await screen.findByTestId('update-pwa-status')).toBeInTheDocument()
+    })
+})
+
 describe('DashboardLayout navigation', () => {
     it('labels the /reports nav link "Reports & Analytics" so it reads as the analytics page', async () => {
         renderWithProviders(<DashboardLayout />)

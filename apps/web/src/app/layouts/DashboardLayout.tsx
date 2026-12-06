@@ -62,6 +62,7 @@ import ExchangeRatesSettings from '@features/settings/components/ExchangeRatesSe
 import SyncSettings from '@features/settings/components/SyncSettings'
 import DesktopUpdateSettings from '@features/settings/components/DesktopUpdateSettings'
 import AboutSettings from '@features/settings/components/AboutSettings'
+import UpdateStatusSettings from '@features/settings/components/UpdateStatusSettings'
 import SupportSettings from '@features/settings/components/SupportSettings'
 import SyncStatusBadge from '@features/settings/components/SyncStatusBadge'
 import AppModeSettings from '@features/app-mode/components/AppModeSettings'
@@ -504,6 +505,7 @@ const DashboardLayout: React.FC = () => {
                     {/* Issue #50: the About panel mounts on every shell (web, desktop, mobile); the
                         desktop-only updater controls stay inside `DesktopUpdateSettings`. */}
                     <AboutSettings />
+                    <UpdateStatusSettings />
                     <SupportSettings />
                     <DesktopUpdateSettings />
                     {caps.syncStatus && isLocalFirstEnabled() && <SyncSettings />}

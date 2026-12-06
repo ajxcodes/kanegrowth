@@ -29,6 +29,10 @@
       automatic exchange-rate provider chain. Keep them in step with
       `src-tauri/tauri.conf.json` and `src/adapters/fx/*`'s default endpoints; a self-hoster who
       overrides `VITE_FX_*` must add their own HTTPS host here too.
+      Issue #77: the Android Settings > Updates card checks GitHub Releases for sideloaded
+      APKs at https://api.github.com, so that exact host is admitted below as well - keep it
+      in step with `src-tauri/tauri.conf.json` (Tauri enforces the intersection of the two
+      `connect-src` policies).
       `frame-ancestors` has no effect via a <meta> tag (CSP spec) - a real deployment must also
       send it (or X-Frame-Options) as an HTTP response header at the hosting/reverse-proxy layer.
       The shipped apps/web/nginx.conf does this (CSP `frame-ancestors 'none'` +
@@ -37,7 +41,7 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' %VITE_API_ORIGIN% https://api.frankfurter.dev https://open.er-api.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; object-src 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' %VITE_API_ORIGIN% https://api.frankfurter.dev https://open.er-api.com https://cdn.jsdelivr.net https://latest.currency-api.pages.dev https://api.github.com; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; object-src 'none'"
     />
     <title>KaneGrowth — Building wealth from good habits at home</title>
   </head>

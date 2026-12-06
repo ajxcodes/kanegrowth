@@ -142,4 +142,18 @@ describe('PWA config (Sprint 13.8)', () => {
         const promptSource = readSource('src/platform/pwa/UpdatePrompt.tsx')
         expect(promptSource).not.toMatch(/ready to work offline|works? offline/i)
     })
+
+    /**
+     * Issue #77: exactly one `useRegisterSW()` call site (a second would register the service
+     * worker twice). The prompt publishes into the shared store and Settings consumes it, so a
+     * dismissed prompt no longer hides the waiting update from Settings.
+     */
+    it('shares the PWA update state between the prompt and Settings (TR-25)', () => {
+        const promptSource = readSource('src/platform/pwa/UpdatePrompt.tsx')
+        expect(promptSource).toContain('publishPwaUpdate')
+        expect(promptSource.match(/useRegisterSW\(/g)).toHaveLength(1)
+
+        const settingsSource = readSource('src/features/settings/components/UpdateStatusSettings.tsx')
+        expect(settingsSource).toContain('usePwaUpdate')
+    })
 })

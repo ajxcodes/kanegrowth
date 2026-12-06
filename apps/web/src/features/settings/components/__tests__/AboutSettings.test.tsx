@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, act } from '@/test/test-utils'
+import { render, screen, waitFor, act, userEvent } from '@/test/test-utils'
 
 import { COMPATIBILITY_EVENT, type ServerVersionMetadata } from '@lib/serverCompatibility'
 import { setBuildMetadataForTests, type ClientBuildMetadata } from '@lib/buildMetadata'
@@ -188,5 +188,33 @@ describe('AboutSettings (issue #50)', () => {
         expect(localStorage.getItem('kanegrowth_local_marker')).toBe('untouched')
         expect(localStorage.getItem('kanegrowth_app_mode')).toBe('local')
         vi.unstubAllGlobals()
+    })
+
+    it('re-fetches server metadata when the refresh control is used (TR-23)', async () => {
+        fetchServerVersionMock
+            .mockResolvedValueOnce({ ...SERVER, version: '0.1.0' })
+            .mockResolvedValueOnce({ ...SERVER, version: '0.2.0' })
+        const user = userEvent.setup()
+        render(<AboutSettings />)
+
+        expect(await screen.findByTestId('about-server-version')).toHaveTextContent('0.1.0')
+
+        await user.click(screen.getByTestId('about-server-refresh'))
+
+        await waitFor(() => expect(fetchServerVersionMock).toHaveBeenCalledTimes(2))
+        await waitFor(() =>
+            expect(screen.getByTestId('about-server-version')).toHaveTextContent('0.2.0'),
+        )
+    })
+
+    it('hides the refresh control in local-only mode (TR-24)', async () => {
+        isLocalOnlyModeMock.mockReturnValue(true)
+        render(<AboutSettings />)
+
+        expect(await screen.findByTestId('about-server-status')).toHaveTextContent(
+            'Server: not connected',
+        )
+        expect(screen.queryByTestId('about-server-refresh')).toBeNull()
+        expect(fetchServerVersionMock).not.toHaveBeenCalled()
     })
 })

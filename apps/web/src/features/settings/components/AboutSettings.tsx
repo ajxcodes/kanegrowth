@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { FiRefreshCw } from 'react-icons/fi'
 
 import { getBuildMetadata } from '@lib/buildMetadata'
 import { isLocalOnlyMode } from '@lib/appMode'
@@ -32,6 +33,10 @@ const shortBuildDate = (buildTime: string): string => {
 const AboutSettings: React.FC = () => {
     const metadata = useMemo(() => getBuildMetadata(), [])
     const [serverState, setServerState] = useState<CompatibilityState | null>(null)
+    // Issue #77: bumping the token re-runs the /version effect so the compatibility status can be
+    // refreshed without closing and reopening Settings.
+    const [refreshToken, setRefreshToken] = useState(0)
+    const [serverLoading, setServerLoading] = useState(false)
 
     useEffect(() => {
         if (isLocalOnlyMode()) {
@@ -40,6 +45,7 @@ const AboutSettings: React.FC = () => {
             return undefined
         }
         let cancelled = false
+        setServerLoading(true)
         void fetchServerVersion()
             .then((payload) => {
                 if (cancelled) return
@@ -56,10 +62,14 @@ const AboutSettings: React.FC = () => {
                 if (cancelled) return
                 setServerState({ status: 'notConnected', message: NOT_CONNECTED_MESSAGE })
             })
+            .finally(() => {
+                if (cancelled) return
+                setServerLoading(false)
+            })
         return () => {
             cancelled = true
         }
-    }, [metadata.apiVersion])
+    }, [metadata.apiVersion, refreshToken])
 
     useEffect(
         () =>
@@ -102,7 +112,27 @@ const AboutSettings: React.FC = () => {
             </div>
 
             <div className="mt-3 rounded-lg bg-bg-secondary px-3 py-2 text-sm text-text-muted">
-                <p data-testid="about-server-status">{serverState?.message ?? 'Checking server…'}</p>
+                <div className="flex items-center justify-between gap-2">
+                    <p data-testid="about-server-status">
+                        {serverState?.message ?? 'Checking server…'}
+                    </p>
+                    {!isLocalOnlyMode() && (
+                        <button
+                            type="button"
+                            onClick={() => setRefreshToken((token) => token + 1)}
+                            aria-label="Refresh server version"
+                            title="Refresh server version"
+                            data-testid="about-server-refresh"
+                            disabled={serverLoading}
+                            className="shrink-0 rounded-lg p-1 text-text-muted hover:text-accent hover:bg-accent-subtle transition-colors disabled:opacity-50"
+                        >
+                            <FiRefreshCw
+                                size={14}
+                                className={serverLoading ? 'animate-spin' : ''}
+                            />
+                        </button>
+                    )}
+                </div>
                 {serverState?.server && (
                     <dl data-testid="about-server-metadata" className="mt-2">
                         <div className="flex justify-between">
