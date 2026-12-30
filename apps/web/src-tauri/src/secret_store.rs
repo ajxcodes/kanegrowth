@@ -1,10 +1,10 @@
 //! Platform selector for the device secret store.
 //!
-//! On desktop and iOS this is the OS credential store (`keyring`), exactly as before: Android is
-//! the only platform where `keyring` 3.x has no native backend and falls back to an in-memory
-//! mock. There we use [`FileSecretStore`] rooted at `<app_data_dir>/secure`, wrapped by the Android
-//! Keystore codec, which survives a process restart (the SQLCipher key, refresh token and demo seed
-//! marker all depend on that).
+//! On desktop and iOS this is the OS credential store (`keyring-core` plus the platform store
+//! crates), exactly as before: Android is the only platform where keyring has no native backend
+//! and would fall back to an in-memory mock. There we use [`FileSecretStore`] rooted at
+//! `<app_data_dir>/secure`, wrapped by the Android Keystore codec, which survives a process
+//! restart (the SQLCipher key, refresh token and demo seed marker all depend on that).
 //!
 //! The service/account pairs are unchanged, so existing desktop/iOS Keychain entries keep working
 //! and `db_key.rs` / `keychain.rs` keep their fixed names, error tags and traits. On Android a
@@ -12,8 +12,8 @@
 //! unreachable the migration is sticky and every read fails closed.
 //!
 //! Android stores the envelope `KGSE1` + `0x01 || 12-byte IV || AES-256-GCM ciphertext+tag`; the
-//! Keystore key has no export API. iOS keeps using the Keychain through `keyring`'s
-//! `apple-native` backend.
+//! Keystore key has no export API. iOS keeps using the Keychain through
+//! `apple-native-keyring-store`'s `protected` store.
 
 #[cfg(target_os = "android")]
 use crate::android_keystore::AndroidKeystoreCodec;
@@ -21,6 +21,8 @@ use crate::android_keystore::AndroidKeystoreCodec;
 use crate::file_secret_store::FileSecretStore;
 #[cfg(target_os = "android")]
 use std::path::PathBuf;
+#[cfg(not(target_os = "android"))]
+use std::sync::OnceLock;
 #[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -96,11 +98,51 @@ pub fn delete(_service: &str, account: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "android"))]
+static DEFAULT_STORE: OnceLock<Result<(), String>> = OnceLock::new();
+
+#[cfg(not(target_os = "android"))]
+fn ensure_store() -> Result<(), String> {
+    DEFAULT_STORE.get_or_init(init_store).clone()
+}
+
+#[cfg(target_os = "macos")]
+fn init_store() -> Result<(), String> {
+    let store = apple_native_keyring_store::keychain::Store::new().map_err(|e| e.to_string())?;
+    keyring_core::set_default_store(store);
+    Ok(())
+}
+
+#[cfg(target_os = "ios")]
+fn init_store() -> Result<(), String> {
+    let store = apple_native_keyring_store::protected::Store::new().map_err(|e| e.to_string())?;
+    keyring_core::set_default_store(store);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn init_store() -> Result<(), String> {
+    let store = windows_native_keyring_store::Store::new().map_err(|e| e.to_string())?;
+    keyring_core::set_default_store(store);
+    Ok(())
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn init_store() -> Result<(), String> {
+    let store = zbus_secret_service_keyring_store::Store::new().map_err(|e| e.to_string())?;
+    keyring_core::set_default_store(store);
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
 pub fn read(service: &str, account: &str) -> Result<Option<String>, String> {
-    match keyring::Entry::new(service, account) {
+    ensure_store()?;
+    match keyring_core::Entry::new(service, account) {
         Ok(entry) => match entry.get_password() {
             Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         },
         Err(e) => Err(e.to_string()),
@@ -109,16 +151,18 @@ pub fn read(service: &str, account: &str) -> Result<Option<String>, String> {
 
 #[cfg(not(target_os = "android"))]
 pub fn write(service: &str, account: &str, value: &str) -> Result<(), String> {
-    keyring::Entry::new(service, account)
+    ensure_store()?;
+    keyring_core::Entry::new(service, account)
         .and_then(|entry| entry.set_password(value))
         .map_err(|e| e.to_string())
 }
 
 #[cfg(not(target_os = "android"))]
 pub fn delete(service: &str, account: &str) -> Result<(), String> {
-    match keyring::Entry::new(service, account) {
+    ensure_store()?;
+    match keyring_core::Entry::new(service, account) {
         Ok(entry) => match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         },
         Err(e) => Err(e.to_string()),
@@ -159,9 +203,13 @@ mod tests {
         assert!(android_branch.contains("AndroidKeystoreCodec"));
         let keyring_branch = selector
             .split("#[cfg(not(target_os = \"android\"))]")
-            .nth(1)
-            .expect("the non-Android branch exists");
-        assert!(keyring_branch.contains("keyring::Entry"));
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!keyring_branch.is_empty(), "the non-Android branch exists");
+        assert!(keyring_branch.contains("keyring_core::Entry"));
+        assert!(keyring_branch.contains("apple_native_keyring_store::protected"));
+        assert!(keyring_branch.contains("zbus_secret_service_keyring_store::Store::new"));
 
         let codec = include_str!("android_keystore.rs");
         assert!(codec.contains("attach_current_thread"));

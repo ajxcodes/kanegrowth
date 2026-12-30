@@ -50,9 +50,20 @@ tauri-plugin-biometry = "=0.2.8"
 # the tree transitively (keyring's `crypto-rust` backend); pinned here as a direct dependency.
 getrandom = "0.2"
 # SEC-11 / BUG-24: OS keychain for the desktop refresh token (Windows Credential Manager,
-# macOS Keychain, Linux Secret Service). `crypto-rust` keeps the Secret Service backend pure
-# Rust so it doesn't pull a second OpenSSL linkage alongside SQLCipher's vendored one.
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# macOS Keychain, Linux Secret Service). Issue #93: the keyring 3 wrapper is replaced with the
+# keyring-core library plus target-scoped platform stores; `crypto-rust` keeps the Secret Service
+# backend pure Rust so it doesn't pull a second OpenSSL linkage alongside SQLCipher's vendored one.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+keyring-core = "1.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1"
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 # Issue #27: the auto-updater is a desktop concern (mobile clients are distributed through their
 # own stores or sideloading). Keeping the crate out of the Android/iOS dependency graph is what
@@ -73,3 +84,4 @@ ndk-context = "=0.1.1"
 # Issue #59: iOS device-credential availability probe (LAContext.canEvaluatePolicy).
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-local-authentication = { version = "=0.3.2", features = ["LAContext", "LAError"] }
+apple-native-keyring-store = { version = "1", features = ["protected"] }

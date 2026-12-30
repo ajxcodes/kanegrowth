@@ -127,3 +127,98 @@ describe('production dependency audit record (issue #82)', () => {
         }
     })
 })
+
+describe('Rust advisory remediation (issue #93)', () => {
+  function versionsOf(name: string): string[] {
+    return cargoPackages.filter((pkg) => pkg.name === name).map((pkg) => pkg.version)
+  }
+
+  it('resolves every serde_json, zbus and zvariant copy past the 2026-12 advisories', () => {
+    for (const [name, floor] of [
+      ['serde_json', '1.0.157'],
+      ['zvariant', '5.15.2'],
+    ] as const) {
+      const versions = versionsOf(name)
+      expect(versions.length, `Cargo.lock has no ${name} package`).toBeGreaterThan(0)
+      for (const version of versions) {
+        expect(
+          compareVersions(version, floor),
+          `${name}@${version} must resolve past ${floor}`,
+        ).toBeGreaterThanOrEqual(0)
+      }
+    }
+
+    const zbusVersions = versionsOf('zbus')
+    expect(zbusVersions.length, 'Cargo.lock has no zbus package').toBeGreaterThan(0)
+    for (const version of zbusVersions) {
+      const major = Number.parseInt(version.split('.')[0] ?? '0', 10)
+      expect(major, `zbus@${version} must be 5.x or 6.x`).toBeGreaterThanOrEqual(5)
+      const floor = major >= 6 ? '6.10.0' : '5.19.2'
+      expect(
+        compareVersions(version, floor),
+        `zbus@${version} must resolve past ${floor}`,
+      ).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('replaces the keyring 3 secret-service chain with keyring-core platform stores', () => {
+    expect(versionsOf('keyring'), 'the keyring 3 wrapper must be gone').toEqual([])
+    expect(versionsOf('keyring-core').length, 'Cargo.lock has no keyring-core package').toBeGreaterThan(
+      0,
+    )
+
+    const secretServiceVersions = versionsOf('secret-service')
+    expect(
+      secretServiceVersions.length,
+      'Cargo.lock has no secret-service package',
+    ).toBeGreaterThan(0)
+    for (const version of secretServiceVersions) {
+      expect(
+        compareVersions(version, '5.0.0'),
+        `secret-service@${version} must resolve at 5.0.0 or later`,
+      ).toBeGreaterThanOrEqual(0)
+    }
+
+    const manifest = read('apps/web/src-tauri/Cargo.toml')
+    for (const literal of [
+      'keyring-core = "1.1"',
+      'apple-native-keyring-store = { version = "1", features = ["protected"] }',
+      'zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }',
+    ]) {
+      expect(manifest, `Cargo.toml must contain ${literal}`).toContain(literal)
+    }
+
+    const selector = read('apps/web/src-tauri/src/secret_store.rs')
+    for (const literal of ['keyring_core::Entry', 'apple_native_keyring_store::protected']) {
+      expect(selector, `secret_store.rs must contain ${literal}`).toContain(literal)
+    }
+
+    const lockfile = read('Cargo.lock')
+    for (const store of [
+      'apple-native-keyring-store',
+      'windows-native-keyring-store',
+      'zbus-secret-service-keyring-store',
+    ]) {
+      expect(lockfile, `Cargo.lock must contain ${store}`).toContain(store)
+    }
+  })
+
+  it('records the issue #93 Rust advisory remediation in the audit record', () => {
+    const auditRecord = read('docs/audits/corvale-base-audit.md')
+    for (const marker of [
+      'Resolved (2026-12-30, #93)',
+      'RUSTSEC-2026-0649',
+      'RUSTSEC-2026-0650',
+      'RUSTSEC-2026-0659',
+      'RUSTSEC-2026-0724',
+      'RUSTSEC-2026-0740',
+      'RUSTSEC-2026-0741',
+      'serde_json 1.0.154 -> 1.0.157',
+      'zbus 5.19.0 -> 5.19.2',
+      'zvariant 5.15.1 -> 5.15.2',
+      'keyring 3.6.3 -> keyring-core 1.1.1',
+    ]) {
+      expect(auditRecord, `missing audit marker: ${marker}`).toContain(marker)
+    }
+  })
+})
