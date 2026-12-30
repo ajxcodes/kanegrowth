@@ -155,8 +155,10 @@ download surface shows **release coming soon**.
 - [Building the mobile app](docs/mobile/building-the-mobile-app.md)
 - [Device smoke checklist](docs/mobile/device-smoke-checklist.md)
 
-Installers are **unsigned** until the Apple Developer ID/notarization and Windows Authenticode
-secrets are provisioned; each release records that state in `SIGNING-STATUS.txt`.
+Android signing alone publishes a release without requiring macOS or Windows signing secrets;
+the macOS and Windows installers remain **unsigned** until the Apple Developer ID/notarization
+and Windows Authenticode secrets are provisioned. Each release records the honest state of every
+component in `SIGNING-STATUS.txt`.
 
 ## Support
 

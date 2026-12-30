@@ -39,4 +39,11 @@ describe('Docker offline-grant wiring', () => {
             'KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY: ${KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY:-}'
         )
     })
+
+    it('compose passes KANEGROWTH_JWT_SECRET through from the environment with the default fallback', () => {
+        expect(compose).toContain(
+            'KANEGROWTH_JWT_SECRET: ${KANEGROWTH_JWT_SECRET:-change-me-in-production}'
+        )
+        expect(compose).not.toContain('KANEGROWTH_JWT_SECRET: "change-me-in-production"')
+    })
 })

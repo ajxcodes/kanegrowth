@@ -16,20 +16,24 @@ step leaves the release in draft instead of publishing a partial artifact set.
 ## 2. Required secrets and the signing policy
 
 The `prepare` job classifies the macOS, Windows and Android signing groups before anything is
-built:
+built. Android signing is required for a publishable release; macOS and Windows signing are
+optional signed components:
 
 | Signing state | Mode | Result |
 |---|---|---|
-| all 12 macOS/Windows/Android secrets | `signed` (strict) | production-signed release, published as `latest` |
+| Android complete (macOS/Windows optional) | `signed` (strict) | production-signed Android release, published as `latest`; missing macOS/Windows artifacts remain unsigned with reasons in `SIGNING-STATUS.txt` |
+| all 12 macOS/Windows/Android secrets | `signed` (strict) | fully production-signed release, published as `latest` |
 | none of them | `preview` (not strict) | unsigned desktop artifacts and an installable preview-signed APK; the release stays a **draft** |
-| some groups complete, some missing | `blocked` | `prepare` fails and names every missing variable |
+| some groups complete, Android incomplete | `blocked` | `prepare` fails and names every missing variable |
 | any group partially configured | `blocked` | a half-written secret set is a misconfiguration, never a policy choice |
 
-Two dispatch inputs override the automatic decision (a tag push uses neither):
-`allow_unsigned: true` turns a blocked mixed state into a preview, and `require_signed: true`
-forces the strict policy even when no signing secret exists. A preview is never published and
-never moves the GitHub `latest` pointer; the workflow summary and `SIGNING-STATUS.txt` record
-exactly which components are signed, unsigned, unavailable or preview-signed.
+Two dispatch inputs adjust the automatic decision (a tag push uses neither):
+`allow_unsigned: true` turns a blocked mixed non-partial state into a preview (a partially
+configured group stays blocked), and `require_signed: true` forces the full macOS + Windows +
+Android signed set (all 12 secrets), blocking an Android-only secret set. A preview is never
+published and never moves the GitHub `latest` pointer; the workflow summary and
+`SIGNING-STATUS.txt` record exactly which components are signed, unsigned, unavailable or
+preview-signed.
 
 | Component | Secrets |
 |---|---|
@@ -43,9 +47,12 @@ exactly which components are signed, unsigned, unavailable or preview-signed.
 | Updater (optional) | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` |
 
 Windows accepts either complete provider. SignPath wins when both are configured; a half-written
-provider is blocked like any partial group. Linux GPG signing is optional: without the key the
-packages are unsigned and the status says so, and it never changes the strict/preview policy.
-The committed Linux public key is `keys/linux-release-key.asc` (see `keys/README.md`).
+provider is blocked like any partial group. Missing macOS or Windows signing does not block an
+Android-signed release: those desktop installers remain unsigned and `SIGNING-STATUS.txt` records
+`macos=unsigned reason=...` and `windows=unsigned reason=...`. Linux GPG signing is optional:
+without the key the packages are unsigned and the status says so, and it never changes the
+strict/preview policy. The committed Linux public key is `keys/linux-release-key.asc` (see
+`keys/README.md`).
 
 iOS is optional: with only the three iOS signing secrets the workflow attaches an ad-hoc IPA;
 with the App Store Connect trio as well it uploads to TestFlight instead; with neither it attaches
@@ -73,11 +80,13 @@ so uninstall any previous KaneGrowth build before installing a preview APK.
 3. The `client-v*` push starts `.github/workflows/release.yml`. `mobile.yml` never publishes a
    release; it only builds PR/branch artifacts and the manual TestFlight upload.
 4. A preview needs no dispatch: pushing the tag with zero signing secrets selects preview
-   automatically and leaves the release as a draft. To force a decision against an existing tag,
-   dispatch the workflow instead of pushing a second tag: `allow_unsigned: true` for a preview
-   when auto mode is blocked (mixed secrets), or `require_signed: true` when a signed release is
-   mandatory. Do not dispatch while the tag-push run is in flight: concurrency serializes them,
-   but the dispatch duplicates the whole matrix.
+   automatically and leaves the release as a draft. A tag push with all four Android secrets and
+   no macOS/Windows secrets selects strict `signed` and publishes the release with unsigned
+   macOS/Windows artifacts. To force a decision against an existing tag, dispatch the workflow
+   instead of pushing a second tag: `allow_unsigned: true` for a preview when auto mode is
+   blocked by a mixed non-partial state, or `require_signed: true` when all three signing groups
+   are mandatory. Do not dispatch while the tag-push run is in flight: concurrency serializes
+   them, but the dispatch duplicates the whole matrix.
 
 ## 4. Expected assets
 

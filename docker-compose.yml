@@ -18,7 +18,7 @@ services:
     environment:
       KANEGROWTH_BIND: "127.0.0.1:5000"
       KANEGROWTH_DB_PATH: "/data/kanegrowth.db"
-      KANEGROWTH_JWT_SECRET: "change-me-in-production"
+      KANEGROWTH_JWT_SECRET: ${KANEGROWTH_JWT_SECRET:-change-me-in-production}
       KANEGROWTH_CORS_ORIGINS: "http://localhost:8080"
       # Runtime secret (never a build arg): the private half of the offline-grant keypair.
       KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY: ${KANEGROWTH_OFFLINE_GRANT_PRIVATE_KEY:-}
