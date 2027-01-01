@@ -169,3 +169,28 @@ The dependency figures above were measured under npm and remain the historical r
 audit. Issue #83 moved package management to a pnpm workspace (single root `pnpm-lock.yaml`,
 `packageManager` pinned in `package.json`); the forward-looking audit command in CI is now
 `pnpm audit --prod`. No dependency range or resolved version was changed by the migration.
+
+## Remediation record (issue #93)
+
+**Date:** 2026-12-30
+**Scope:** RustSec advisories published 2026-12-26..29 affecting the shared workspace `Cargo.lock`
+(server crates and the Tauri desktop/mobile shell). Commands are run from the repository root.
+
+- **Resolved (2026-12-30, #93):** targeted lockfile updates cleared all nine vulnerabilities:
+  - `serde_json 1.0.154 -> 1.0.157` clears `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650` and
+    `RUSTSEC-2026-0659`.
+  - `zbus 5.19.0 -> 5.19.2` and `zvariant 5.15.1 -> 5.15.2` clear `RUSTSEC-2026-0724`,
+    `RUSTSEC-2026-0740` and `RUSTSEC-2026-0741`.
+- **Resolved (2026-12-30, #93):** `keyring 3.6.3 -> keyring-core 1.1.1`, replacing the old
+  wrapper with target-scoped platform stores: `apple-native-keyring-store` (macOS Keychain /
+  iOS protected keychain), `windows-native-keyring-store` (Windows Credential Manager) and
+  `zbus-secret-service-keyring-store` with `crypto-rust` (Linux/BSD Secret Service). This
+  removes the optional `secret-service` 4 / `zbus` 4 / `zvariant` 4 chain that had no patched
+  4.x release; the resolved graph uses `secret-service` 5.2.0, `zbus` 5.19.2 and `zvariant`
+  5.15.2.
+- Remaining `cargo audit` warnings (not vulnerabilities, no compatible upgrade today, not
+  ignored): unmaintained `chrono`, `proc-macro-error`, `zbus_names` 4.3.5, `zvariant` 5.15.2
+  and `zvariant_derive` 5.15.2 (`RUSTSEC-2026-0370` / `RUSTSEC-2026-0371` /
+  `RUSTSEC-2026-0372` / `RUSTSEC-2026-0543`), unsound `glib` 0.18.5 (`RUSTSEC-2024-0429`,
+  fixed only in glib >= 0.20), and the yanked `field-offset`, `pin-project-lite`, `serde`,
+  `serde_core`, `serde_derive` and `sha2` packages. `cargo audit` exits 0.
