@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +33,18 @@ const android = jobSection(releaseWorkflow, 'android')
 const ios = jobSection(releaseWorkflow, 'ios-release')
 const smoke = jobSection(releaseWorkflow, 'smoke-android')
 const publish = jobSection(releaseWorkflow, 'publish')
+
+const signerSed = /SIGNER_SED='([^']+)'/.exec(smoke)?.[1]
+
+const extractSignerDigest = (input: string): string => {
+    expect(signerSed, 'smoke-android defines SIGNER_SED').toBeTruthy()
+    const result = spawnSync('sed', ['-n', signerSed as string], {
+        input,
+        encoding: 'utf8',
+    })
+    expect(result.status, result.stderr).toBe(0)
+    return result.stdout.split('\n')[0]
+}
 
 describe('client release workflow owns mobile publishing', () => {
     it('one release workflow owns the client tag', () => {
@@ -87,6 +100,28 @@ describe('client release workflow owns mobile publishing', () => {
         expect(smoke).toContain('adb install -r')
         expect(smoke).toContain('dumpsys package')
         expect(smoke).toContain('reactivecircus/android-emulator-runner@v2')
+    })
+
+    it('extracts the signer digest from both legacy and v2 apksigner output', () => {
+        const legacy = [
+            'Signer #1 certificate DN: CN=KaneGrowth',
+            'Signer #1 certificate SHA-256 digest: 0123456789abcdef',
+            'Signer #1 certificate SHA-1 digest: deadbeef',
+        ].join('\n')
+        const v2 = 'V2 Signer: certificate SHA-256 digest: 0123456789abcdef'
+        expect(extractSignerDigest(legacy)).toBe('0123456789abcdef')
+        expect(extractSignerDigest(v2)).toBe('0123456789abcdef')
+    })
+
+    it('uses the shared signer parser for the current and previous APK', () => {
+        expect(smoke).toContain("SIGNER_SED='s/.*certificate SHA-256 digest:[[:space:]]*//p'")
+        expect((smoke.match(/sed -n "\$SIGNER_SED"/g) ?? []).length).toBe(2)
+        expect(smoke).not.toContain('Signer #1 certificate SHA-256 digest: //p')
+        expect(smoke.indexOf('CURRENT_SIGNER=')).toBeLessThan(
+            smoke.indexOf('PREVIOUS_SIGNER=')
+        )
+        expect(smoke).toContain('test -n "$CURRENT_SIGNER"')
+        expect(smoke).toContain('test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"')
     })
 
     it('tagged mobile builds use the release channel', () => {

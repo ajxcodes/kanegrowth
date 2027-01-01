@@ -817,11 +817,12 @@ jobs:
             test -n "$CURRENT";
             apksigner verify --print-certs "$CURRENT";
             if [ "${ANDROID_SIGNED:-false}" = "true" ]; then
-            CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)";
+            SIGNER_SED='s/.*certificate SHA-256 digest:[[:space:]]*//p';
+            CURRENT_SIGNER="$(apksigner verify --print-certs "$CURRENT" | sed -n "$SIGNER_SED" | head -1)";
             test -n "$CURRENT_SIGNER";
             PREVIOUS="$(find "$RUNNER_TEMP/mobile/previous" -name '*.apk' -print -quit 2>/dev/null || true)";
             if [ -n "$PREVIOUS" ] && apksigner verify --print-certs "$PREVIOUS" > /dev/null 2>&1; then
-            PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)";
+            PREVIOUS_SIGNER="$(apksigner verify --print-certs "$PREVIOUS" | sed -n "$SIGNER_SED" | head -1)";
             if [ -n "$PREVIOUS_SIGNER" ]; then test "$PREVIOUS_SIGNER" = "$CURRENT_SIGNER"; adb install "$PREVIOUS"; else echo "install-over baseline unavailable: the previous APK has no verifiable signer"; fi;
             else echo "install-over baseline unavailable: no signed previous client APK"; fi;
             else echo "preview signing: install-over comparison skipped (the ephemeral key changes every run)"; fi;
