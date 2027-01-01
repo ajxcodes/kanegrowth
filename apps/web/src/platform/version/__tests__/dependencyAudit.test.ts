@@ -153,7 +153,7 @@ describe('Rust advisory remediation (issue #93)', () => {
     for (const version of zbusVersions) {
       const major = Number.parseInt(version.split('.')[0] ?? '0', 10)
       expect(major, `zbus@${version} must be 5.x or 6.x`).toBeGreaterThanOrEqual(5)
-      const floor = major >= 6 ? '6.10.0' : '5.19.2'
+      const floor = major >= 6 ? '6.12.0' : '5.19.3'
       expect(
         compareVersions(version, floor),
         `zbus@${version} must resolve past ${floor}`,
@@ -217,6 +217,49 @@ describe('Rust advisory remediation (issue #93)', () => {
       'zbus 5.19.0 -> 5.19.2',
       'zvariant 5.15.1 -> 5.15.2',
       'keyring 3.6.3 -> keyring-core 1.1.1',
+    ]) {
+      expect(auditRecord, `missing audit marker: ${marker}`).toContain(marker)
+    }
+  })
+})
+
+describe('zbus deadlock remediation (issue #95)', () => {
+  function versionsOf(name: string): string[] {
+    return cargoPackages.filter((pkg) => pkg.name === name).map((pkg) => pkg.version)
+  }
+
+  it('resolves every zbus copy past RUSTSEC-2026-0752', () => {
+    for (const name of ['zbus', 'zbus_macros'] as const) {
+      const versions = versionsOf(name)
+      expect(versions.length, `Cargo.lock has no ${name} package`).toBeGreaterThan(0)
+      for (const version of versions) {
+        const major = Number.parseInt(version.split('.')[0] ?? '0', 10)
+        expect(major, `${name}@${version} must be 5.x or 6.x`).toBeGreaterThanOrEqual(5)
+        const floor = major >= 6 ? '6.12.0' : '5.19.3'
+        expect(
+          compareVersions(version, floor),
+          `${name}@${version} must resolve past ${floor}`,
+        ).toBeGreaterThanOrEqual(0)
+      }
+    }
+
+    expect(versionsOf('serde_json')).toEqual(['1.0.157'])
+    expect(versionsOf('zvariant')).toEqual(['5.15.2'])
+    expect(versionsOf('secret-service')).toEqual(['5.2.0'])
+    expect(versionsOf('keyring')).toEqual([])
+    for (const version of versionsOf('zvariant')) {
+      const major = Number.parseInt(version.split('.')[0] ?? '0', 10)
+      expect(major, `zvariant@${version} must be 5.x or later`).toBeGreaterThanOrEqual(5)
+    }
+  })
+
+  it('records the issue #95 RUSTSEC-2026-0752 remediation in the audit record', () => {
+    const auditRecord = read('docs/audits/corvale-base-audit.md')
+    for (const marker of [
+      'Resolved (2027-01-01, #95)',
+      'RUSTSEC-2026-0752',
+      'zbus 5.19.2 -> 5.19.3',
+      'zbus_macros 5.19.2 -> 5.19.3',
     ]) {
       expect(auditRecord, `missing audit marker: ${marker}`).toContain(marker)
     }

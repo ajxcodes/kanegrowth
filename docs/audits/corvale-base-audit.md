@@ -194,3 +194,22 @@ audit. Issue #83 moved package management to a pnpm workspace (single root `pnpm
   `RUSTSEC-2026-0372` / `RUSTSEC-2026-0543`), unsound `glib` 0.18.5 (`RUSTSEC-2024-0429`,
   fixed only in glib >= 0.20), and the yanked `field-offset`, `pin-project-lite`, `serde`,
   `serde_core`, `serde_derive` and `sha2` packages. `cargo audit` exits 0.
+
+## Remediation record (issue #95)
+
+**Date:** 2027-01-01
+**Scope:** RustSec advisory `RUSTSEC-2026-0752` affecting `zbus` in the shared workspace
+`Cargo.lock` (server crates and the Tauri desktop/mobile shell). Commands are run from the
+repository root.
+
+- **Resolved (2027-01-01, #95):** targeted lockfile update cleared `RUSTSEC-2026-0752`
+  ("A deadlock can stop a D-Bus service from answering calls", medium, CVSS 5.5, fixed in
+  `^5.19.3` or `>= 6.12.0`): `zbus 5.19.2 -> 5.19.3` and
+  `zbus_macros 5.19.2 -> 5.19.3`. This is the current remediation; the issue #93 record above
+  remains the historical record for `zbus 5.19.0 -> 5.19.2`.
+- No other dependency changed: `serde_json` 1.0.157, `zvariant` 5.15.2, `secret-service` 5.2.0
+  and `keyring-core` 1.1.1 remain pinned, with no `keyring` 3 / `zbus` 4 / `zvariant` 4 packages.
+- `cargo audit` exits 0 with zero vulnerabilities and the same 12 allowed warnings recorded in
+  the issue #93 section (unmaintained `chrono`, `proc-macro-error`, `zbus_names`, `zvariant`,
+  `zvariant_derive`; unsound `glib` 0.18.5; yanked `field-offset`, `pin-project-lite`, `serde`,
+  `serde_core`, `serde_derive`, `sha2`).
