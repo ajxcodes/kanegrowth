@@ -72,8 +72,20 @@ describe('release pipeline', () => {
 
     it('each platform leg requests the installer bundles named in the acceptance criteria', () => {
         expect(releaseWorkflow).toContain('--bundles deb,rpm,appimage')
-        expect(releaseWorkflow).toContain('--bundles dmg')
+        expect(releaseWorkflow).toContain('--bundles app,dmg')
         expect(releaseWorkflow).toContain('--bundles msi,nsis')
+    })
+
+    it('the macOS matrix requests app and dmg bundles for updater artifacts', () => {
+        const macosBundleArgs = [
+            ...releaseWorkflow.matchAll(
+                /--target (?:aarch64|x86_64)-apple-darwin[^\n]*--bundles ([^\s'"]+)/g,
+            ),
+        ].map((match) => match[1])
+
+        expect(macosBundleArgs).toEqual(['app,dmg', 'app,dmg'])
+        expect(macosBundleArgs.every((args) => args.split(',').includes('app'))).toBe(true)
+        expect(macosBundleArgs.every((args) => args.split(',').includes('dmg'))).toBe(true)
     })
 
     it('the workflow uploads installers to a draft release and publishes it after verification', () => {
