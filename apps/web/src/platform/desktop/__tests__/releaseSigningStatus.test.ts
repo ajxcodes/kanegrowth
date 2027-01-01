@@ -223,4 +223,71 @@ describe('release signing status', () => {
         expect(lines[4]).toContain('not for production')
         expect(lines[5]).toMatch(/^ios=unavailable reason=/)
     })
+
+    it('Android signing alone selects a signed strict release', () => {
+        expect(classifySigningPolicy(detectSigningState(signedGroups('android')))).toMatchObject({
+            mode: 'signed',
+            strict: true,
+            blockers: [],
+        })
+    })
+
+    it('Android-signed status keeps honest unsigned macOS and Windows lines', () => {
+        const lines = renderSigningStatus(detectSigningState(signedGroups('android')))
+            .trimEnd()
+            .split('\n')
+
+        expect(lines).toHaveLength(6)
+        expect(lines[0]).toMatch(/^macos=unsigned reason=APPLE_CERTIFICATE/)
+        expect(lines[1]).toMatch(/^windows=unsigned reason=WINDOWS_CERTIFICATE/)
+        expect(lines[4]).toBe('android=signed')
+    })
+
+    it('partial macOS and Windows groups stay blocked with allow-unsigned', () => {
+        expect(
+            classifySigningPolicy(detectSigningState({ APPLE_CERTIFICATE: 'x' }), {
+                allowUnsigned: true,
+            }).mode
+        ).toBe('blocked')
+        expect(
+            classifySigningPolicy(detectSigningState({ WINDOWS_CERTIFICATE: 'x' }), {
+                allowUnsigned: true,
+            }).mode
+        ).toBe('blocked')
+    })
+
+    it('require-signed still demands macOS, Windows and Android signing', () => {
+        expect(
+            classifySigningPolicy(detectSigningState(signedGroups('android')), {
+                requireSigned: true,
+            }).mode
+        ).toBe('blocked')
+        expect(
+            classifySigningPolicy(detectSigningState(signedGroups('macos', 'android')), {
+                requireSigned: true,
+            }).mode
+        ).toBe('blocked')
+        expect(
+            classifySigningPolicy(detectSigningState(fullySigned()), { requireSigned: true })
+        ).toMatchObject({ mode: 'signed', strict: true })
+    })
+
+    it('detect reports strict Android release without macOS or Windows', () => {
+        const dir = makeTemp()
+        const out = path.join(dir, 'github-output.txt')
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+
+        expect(main(['detect', '--github-output', out], signedGroups('android'))).toBe(0)
+        const output = fs.readFileSync(out, 'utf8')
+        for (const expected of [
+            'signing_mode=signed',
+            'strict=true',
+            'android_signed=true',
+            'macos_signed=false',
+            'windows_signed=false',
+        ]) {
+            expect(output).toContain(expected)
+        }
+    })
 })

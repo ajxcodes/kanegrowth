@@ -48,10 +48,13 @@ TestFlight upload, so a tag can never produce a second Release.
 
 1. **prepare** checks out the tag, validates the version, creates a **draft** GitHub Release (or
    reuses an existing draft), detects every signing group and allocates the Android build
-   sequence. The signing policy is automatic: all 12 macOS/Windows/Android secrets select a strict
-   signed release, none selects a preview (kept as a draft), and a mixed or partial set fails
-   here, names every missing variable and leaves the draft unpublished. A dispatch can force a
-   decision with `allow_unsigned: true` or `require_signed: true`.
+   sequence. The signing policy is automatic: complete Android signing selects a strict,
+   publishable release even when macOS/Windows signing is absent (those artifacts stay unsigned
+   with reasons in `SIGNING-STATUS.txt`), none selects a preview (kept as a draft), and a mixed
+   or partially configured set fails here, names every missing variable and leaves the draft
+   unpublished. A dispatch can force a preview with `allow_unsigned: true` for a mixed
+   non-partial state (partial groups stay blocked) or demand the full macOS + Windows + Android
+   set with `require_signed: true`.
 2. **build** runs a matrix:
    - `ubuntu-22.04` → `.deb`, `.rpm`, `.AppImage`; with `LINUX_GPG_PRIVATE_KEY` configured the
      packages are GPG-signed (detached `.asc` plus an embedded rpm signature) and re-uploaded.
@@ -87,9 +90,11 @@ TestFlight upload, so a tag can never produce a second Release.
    with `--require-android`, `--require-android-signed` (strict), `--require-ipa` (ad-hoc mode)
    and `--require-linux-signed` (when Linux signing is configured). Only if verification passes
    are the generated files uploaded and, on a strict run, the release switched from draft to
-   published (`gh release edit --draft=false --latest`). A preview is verified the same way but
-   stays a draft and never moves the `latest` pointer. `publish` depends on every desktop,
-   Android, iOS and Android-smoke leg, so a failed mobile leg leaves the release in draft.
+   published (`gh release edit --draft=false --latest`). A strict Android-signed release may
+   carry unsigned macOS/Windows artifacts; `SIGNING-STATUS.txt` records their honest reasons. A
+   preview is verified the same way but stays a draft and never moves the `latest` pointer.
+   `publish` depends on every desktop, Android, iOS and Android-smoke leg, so a failed mobile leg
+   leaves the release in draft.
 7. **smoke-linux** downloads the published `.deb`, installs the previous release if one exists,
    upgrades in place, asserts the installed version increased, and extracts the `.AppImage`.
 

@@ -1,11 +1,13 @@
 # Release signing
 
 KaneGrowth ships signed client artifacts when the release secrets below are configured. A
-`client-v*` tag selects its policy automatically: a complete macOS/Windows/Android secret set is a
-strict signed release, no required secret at all is a preview (kept as a draft), and a mixed or
-partial set fails the release while it is still a draft (see
+`client-v*` tag selects its policy automatically: complete Android signing is required for a
+strict, publishable release, while macOS and Windows signing are optional signed components whose
+absence is recorded honestly as unsigned. No required secret at all is a preview (kept as a
+draft), and a partial signing group always fails the release while it is still a draft (see
 [Signing policy](#signing-policy)). `SIGNING-STATUS.txt` records the honest state of every
-component (see [Signing status](#signing-status)).
+component, including `macos=unsigned` / `windows=unsigned` reasons on an Android-only release (see
+[Signing status](#signing-status)).
 
 Signing is performed at build time by Tauri, `apps/web/src-tauri/scripts/sign-windows.ps1`,
 `apps/web/src-tauri/scripts/sign-linux-artifacts.mjs` and
@@ -50,30 +52,39 @@ SignPath Foundation is configured with repository **variables** (not secrets) ne
 ## Signing policy
 
 `apps/web/src-tauri/scripts/release-signing-status.mjs` detects all secret groups in `prepare`
-and classifies the required macOS, Windows and Android groups:
+and classifies the required macOS, Windows and Android groups. Android signing is required for a
+strict (publishable) release; macOS and Windows signing are optional signed components whose
+absence does not block publishing:
 
 | Required-group state | `require_signed` | `allow_unsigned` | Mode |
 |---|---|---|---|
-| all complete | any | any | `signed` (strict) |
+| all macOS + Windows + Android complete | any | any | `signed` (strict) |
+| Android complete, macOS/Windows missing (no partial group) | false | any | `signed` (strict) - publishable, macOS/Windows remain unsigned with reasons |
 | none configured | false | false | `preview` - the default |
 | none configured | false | true | `preview` |
-| none configured | true | any | `blocked` |
-| some complete, some missing | false | false | `blocked` |
-| some complete, some missing | false | true | `preview` |
+| none configured or Android incomplete | true | any | `blocked` |
+| some groups complete, Android incomplete | false | false | `blocked` |
+| some groups complete, Android incomplete | false | true | `preview` |
 | any group partially configured | false | false | `blocked` |
 | any group partially configured | false | true | `blocked` |
 | any group partially configured | true | any | `blocked` |
 
 The updater, Linux and iOS secrets are optional and are recorded honestly. Windows has two
 providers - SignPath Foundation (preferred) or the legacy `.pfx` pair - and either complete group
-satisfies the Windows requirement; a half-configured provider is blocked like any partial group.
+satisfies the Windows signing component; a half-configured provider is blocked like any partial
+group. Missing macOS or Windows signing on an Android-signed release leaves those desktop
+artifacts unsigned and `SIGNING-STATUS.txt` records `macos=unsigned reason=...` and
+`windows=unsigned reason=...`; publishing still proceeds.
+
+`require_signed: true` is the opt-in guarantee of all three signing groups: it requires the full
+macOS + Windows + Android secret set (all 12 secrets), so an Android-only secret set is blocked.
 
 A preview is safe by construction: `publish` only un-drafts and marks `latest` when
 `strict=true`, so an unsigned run can never become the public release. Its Android APK is still
 installable - see [Android signing](#android-signing).
 
 `--require-signed` wins over `--allow-unsigned` when both are passed; a partially configured
-group is always blocked.
+group is always blocked regardless of either flag.
 
 ## Apple: Developer ID and notarization
 

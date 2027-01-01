@@ -14,12 +14,12 @@ on:
         required: true
         type: string
       allow_unsigned:
-        description: 'Force a preview release when auto mode is blocked (mixed or partial signing secrets)'
+        description: 'Force a preview release for a mixed non-partial signing state (partial groups stay blocked)'
         required: false
         type: boolean
         default: false
       require_signed:
-        description: 'Require a fully signed release even when no signing secrets are configured'
+        description: 'Require a fully signed release with macOS, Windows and Android signing even when secrets are missing'
         required: false
         type: boolean
         default: false
@@ -44,8 +44,10 @@ jobs:
     name: Prepare draft release
     runs-on: ubuntu-latest
     env:
-      # Auto mode: zero required secrets selects a preview, a complete set selects a signed
-      # release and anything in between is blocked. The dispatch inputs force either decision.
+      # Auto mode: complete Android signing selects a strict signed release (macOS/Windows stay
+      # honestly unsigned if absent), zero required secrets selects a preview, and a partially
+      # configured group stays blocked. The dispatch inputs force the preview or full-signing
+      # decisions; a partial group stays blocked even with allow_unsigned.
       ALLOW_UNSIGNED: ${{ github.event.inputs.allow_unsigned || 'false' }}
       REQUIRE_SIGNED: ${{ github.event.inputs.require_signed || 'false' }}
     outputs:
@@ -105,11 +107,14 @@ jobs:
           RELEASE_ID="$(gh release view "$RELEASE_TAG" --json databaseId -q .databaseId)"
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
 
-      # One detector for the six component states. The policy is `signed` when the 12 required
-      # macOS/Windows/Android secrets are complete, `preview` when none is configured (the status
-      # then records android=preview-signed) and `blocked` - naming every missing variable - for a
-      # mixed or partial set unless a dispatch explicitly allows or requires a decision. Windows
-      # accepts either SignPath Foundation or the legacy .pfx pair; Linux GPG is optional.
+      # One detector for the six component states. Android signing is required for a publishable
+      # (`signed`, strict) release; complete macOS/Windows secrets add their signatures, while
+      # their absence is recorded honestly as unsigned rather than blocking publishing. No
+      # required secret at all is `preview` (the status records android=preview-signed), and a
+      # mixed or partially configured set is `blocked` naming every missing variable - partial
+      # groups stay blocked even with allow_unsigned. `require_signed` demands all 12
+      # macOS/Windows/Android secrets. Windows accepts either SignPath Foundation or the legacy
+      # .pfx pair; Linux GPG is optional.
       - name: Detect signing credentials
         id: signing
         env:

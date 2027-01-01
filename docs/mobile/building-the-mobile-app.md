@@ -173,9 +173,11 @@ when present and applies the `release` signing config; without it, local release
 unsigned. For a local signed build, copy `gen/android/keystore.properties.example` to
 `gen/android/keystore.properties` and fill in the four values.
 
-A release with all four `ANDROID_KEYSTORE_*` secrets is strict: `release.yml` passes
-`--require-signing`, so a partially configured keystore fails and names the missing variables
-instead of publishing an uninstallable APK. The release page carries
+A release with all four `ANDROID_KEYSTORE_*` secrets is strict and publishable without any
+macOS or Windows signing secrets: `release.yml` passes `--require-signing` and un-drafts the
+release, while missing macOS/Windows artifacts stay unsigned with reasons in
+`SIGNING-STATUS.txt`. A partially configured Android keystore fails and names the missing
+variables instead of publishing an uninstallable APK. The release page carries
 `KaneGrowth_<version>_universal.apk`; the AAB stays a `kanegrowth-android-aab` workflow artifact
 and is never a release asset. `apksigner verify` and an install-over (`adb install -r` from the
 previous release) are asserted before publishing.
@@ -185,9 +187,10 @@ With no Android production secrets the release selects preview mode: `release.ym
 `kanegrowth-preview`) in the runner temp dir and writes `keystore.properties` for it. The APK is
 `KaneGrowth_<version>_universal-preview.apk`: installable, but explicitly not production-signed
 (`SIGNING-STATUS.txt` records `android=preview-signed`). The preview key changes every run, so
-uninstall any previous build before installing it. A `workflow_dispatch` may force the decision
-with `allow_unsigned: true` (preview when auto mode is blocked) or `require_signed: true`
-(strict even with no secrets).
+uninstall any previous build before installing it. A `workflow_dispatch` may adjust the decision
+with `allow_unsigned: true` (preview for a mixed non-partial state; partial groups stay blocked)
+or `require_signed: true` (requires all three signing groups: macOS + Windows + Android, or it
+blocks).
 
 ## iOS release modes
 

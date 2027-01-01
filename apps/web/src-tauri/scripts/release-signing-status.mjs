@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // Detects which release-signing secret groups are configured and renders SIGNING-STATUS.txt.
 //
-// The release workflow runs this once in `prepare`, before any build. The signing policy is
-// three-way:
-//   - every required group (macOS, Windows, Android) is configured -> a strict, signed release;
+// The release workflow runs this once in `prepare`, before any build. Android signing is required
+// for a publishable (strict) release; macOS and Windows signing are optional signed components
+// whose absence is recorded honestly as `macos=unsigned` / `windows=unsigned` with reasons. The
+// signing policy is three-way:
+//   - Android signing is complete (and no required group is partially configured) -> a strict,
+//     signed release, even when macOS/Windows signing are missing;
 //   - no required group is configured -> an automatic preview (unsigned desktop artifacts and an
 //     Android APK signed with an ephemeral preview key); it is never published;
 //   - anything in between -> blocked, unless `--allow-unsigned` explicitly asks for a preview.
-// `--require-signed` always forces the strict policy, even when no secret exists.
+//     A partially configured macOS, Windows or Android group is always blocked.
+// `--require-signed` always requires the full macOS + Windows + Android set, even when no secret
+// exists.
 //
 // Windows has two providers: SignPath Foundation (four secrets) wins over the legacy `.pfx`
 // pair when both are configured. Linux GPG signing and the updater are optional and never strict
@@ -130,26 +135,22 @@ export function collectStrictBlockers(state) {
 /**
  * The release signing policy for one detected state.
  *
- * - `signed` (strict) when every required group is complete - flags are ignored;
- * - `blocked` (strict) for `requireSigned`, a partially configured group, or mixed groups
- *   without an explicit `allowUnsigned`;
- * - `preview` (not strict) when no required group is configured, or `allowUnsigned` overrides
- *   a mixed state. A half-written secret set is a misconfiguration, never a policy choice.
+ * - `blocked` (strict) whenever any required group (macOS, Windows or Android) is partially
+ *   configured - a half-written secret set is a misconfiguration, never a policy choice, so
+ *   neither `allowUnsigned` nor `requireSigned` can override it;
+ * - `blocked` (strict) for `requireSigned` unless the full macOS + Windows + Android set is
+ *   complete;
+ * - `signed` (strict) when Android signing is complete - flags are ignored and missing
+ *   macOS/Windows signing does not block publishing. `blockers` is empty because only publish
+ *   blockers belong there; macOS/Windows absence is recorded honestly in `SIGNING-STATUS.txt`;
+ * - `preview` (not strict) when no required group is configured, or when `allowUnsigned`
+ *   overrides a mixed state where some groups are complete but Android is not.
  */
 export function classifySigningPolicy(
     state,
     { allowUnsigned = false, requireSigned = false } = {}
 ) {
     const blockers = collectStrictBlockers(state)
-    if (blockers.length === 0) return { mode: 'signed', strict: true, blockers: [] }
-    if (requireSigned) {
-        return {
-            mode: 'blocked',
-            strict: true,
-            blockers,
-            reason: 'tagged release requires signed macOS, Windows and Android artifacts',
-        }
-    }
     const partial = REQUIRED_ON_TAG.filter((group) => state[group].partial)
     if (partial.length > 0) {
         return {
@@ -159,17 +160,29 @@ export function classifySigningPolicy(
             reason: `partially configured signing group(s): ${partial.join(', ')}; complete them or remove the stray secrets`,
         }
     }
+    if (requireSigned && blockers.length > 0) {
+        return {
+            mode: 'blocked',
+            strict: true,
+            blockers,
+            reason: 'tagged release requires signed macOS, Windows and Android artifacts',
+        }
+    }
+    if (state.android.missing.length === 0) {
+        return { mode: 'signed', strict: true, blockers: [] }
+    }
+    const configured = REQUIRED_ON_TAG.filter(
+        (group) => state[group].missing.length < SECRET_GROUPS[group].length
+    )
+    if (configured.length === 0) {
+        return { mode: 'preview', strict: false, blockers }
+    }
     if (!allowUnsigned) {
-        const configured = REQUIRED_ON_TAG.filter(
-            (group) => state[group].missing.length < SECRET_GROUPS[group].length
-        )
-        if (configured.length > 0) {
-            return {
-                mode: 'blocked',
-                strict: true,
-                blockers,
-                reason: `some signing groups are configured (${configured.join(', ')}); dispatch with allow_unsigned: true for an explicit preview`,
-            }
+        return {
+            mode: 'blocked',
+            strict: true,
+            blockers,
+            reason: `some signing groups are configured (${configured.join(', ')}); dispatch with allow_unsigned: true for an explicit preview`,
         }
     }
     return { mode: 'preview', strict: false, blockers }

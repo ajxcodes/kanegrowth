@@ -200,6 +200,12 @@ describe('release pipeline', () => {
         }
     })
 
+    it('documents that Android signing alone publishes a release without macOS or Windows signing', () => {
+        expect(read('docs/desktop/release-signing.md')).toContain('Android')
+        expect(read('docs/desktop/release-signing.md')).toContain('require_signed')
+        expect(read('docs/release-checklist.md')).toContain('remain unsigned')
+    })
+
     it('release.yml signs Linux packages with GPG and Windows installers through SignPath', () => {
         expect(releaseWorkflow).toContain('sign-linux-artifacts.mjs')
         expect(releaseWorkflow).toContain('LINUX_GPG_PRIVATE_KEY')
